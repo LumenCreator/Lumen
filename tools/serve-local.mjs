@@ -1,0 +1,41 @@
+#!/usr/bin/env node
+/* Run the whole thing on your own computer:  npm start
+ * Serves the page and scans every 15 minutes for as long as this window stays open. */
+import http from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize, dirname, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { runScan, view, SCAN_MINUTES } from '../scanner/scan.mjs';
+import { fileStore } from '../scanner/file-store.mjs';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const store = fileStore(process.env.LUMEN_DATA || join(root, '.data', 'news.json'));
+const port = Number(process.env.PORT) || 8899;
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
+
+async function scan() {
+  try {
+    const r = await runScan(store);
+    console.log(new Date().toLocaleTimeString(), `scan: ${r.added} new, ${r.total} kept, ${r.ok}/${r.of} feeds`, r.failed.join('; '));
+  } catch (e) { console.error(new Date().toLocaleTimeString(), e.message); }
+}
+
+http.createServer(async (req, res) => {
+  const send = (code, type, body) => { res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store' }); res.end(body); };
+  try {
+    const url = new URL(req.url, 'http://localhost');
+    if (url.pathname === '/api/news') {
+      const { data } = await store.read();
+      if (!data) return send(503, 'application/json', JSON.stringify({ error: 'The first scan is still running. Try again in a few seconds.' }));
+      return send(200, 'application/json', JSON.stringify(view(data, Math.min(30, Math.max(1, Number(url.searchParams.get('days')) || 7)))));
+    }
+    /* only the page itself is served, never the rest of the folder */
+    const path = url.pathname === '/' ? 'index.html' : normalize(decodeURIComponent(url.pathname)).replace(/^[/\\]+/, '');
+    if (path !== 'index.html' && !path.startsWith('assets' + sep)) return send(404, 'text/plain', 'Not found');
+    send(200, TYPES[extname(path)] || 'application/octet-stream', await readFile(join(root, path)));
+  } catch (e) { send(e.code === 'ENOENT' ? 404 : 500, 'text/plain', e.code === 'ENOENT' ? 'Not found' : 'Error'); }
+}).listen(port, '127.0.0.1', () => console.log(`Lumen is running at http://localhost:${port}`));
+
+const { data } = await store.read();
+if (!data || Date.now() - data.scannedAt > SCAN_MINUTES * 60e3) scan();
+setInterval(scan, SCAN_MINUTES * 60e3);

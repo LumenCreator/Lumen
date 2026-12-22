@@ -1,13 +1,11 @@
-/* Lumen Terminal — Desk: world map, macro wire, market rails. */
+/* Lumen Terminal — Desk: world map, news wire, and what is unusual today. */
 (function (global) {
   'use strict';
-  var L = global.Lumen, U = global.UNIVERSE, UIx = global.UI, el = L.el, F = L.F, M = L.M;
+  var L = global.Lumen, U = global.UNIVERSE, UIx = global.UI, N = global.NEWS, el = L.el, F = L.F, M = L.M;
 
   var state = {
-    hours: 72, kind: 'ALL', region: 'ALL', minImp: 1, focus: null, overlay: 'news',
-    query: '', open: {}, openCountry: {},
-    archive: null,            /* {q, stories, source, note, loading, range} */
-    archiveDays: 365
+    hours: 72, focus: null, overlay: 'news', query: '', open: {}, openCountry: {},
+    search: null              /* {q, own, older, note, loading} */
   };
   var map = null;
 
@@ -24,10 +22,7 @@
     left.appendChild(wirePanel(world));
     mid.appendChild(mapPanel(world));
     mid.appendChild(focusPanel(world));
-    right.appendChild(watchPanel(world));
-    right.appendChild(leadersPanel(world));
-    right.appendChild(flowPanel(world));
-    right.appendChild(calendarPanel(world));
+    right.appendChild(railHost(world));
 
     if (params.sector) setTimeout(function () { showSector(params.sector, world); }, 30);
     return root;
@@ -35,143 +30,111 @@
 
   /* ---------- filtering ---------- */
   function filtered(world) {
-    var cutoff = Date.now() - state.hours * 3600e3;
-    var q = state.query.toLowerCase();
-    return world.stories.filter(function (s) {
-      if (s.t < cutoff) return false;
-      if (s.imp < state.minImp) return false;
-      if (state.kind !== 'ALL' && s.k !== state.kind) return false;
-      if (state.region !== 'ALL') {
-        var ok = (s.countries || []).some(function (c) { return U.COUNTRIES[c] && U.COUNTRIES[c].r === state.region; });
-        if (!ok) return false;
-      }
-      if (q) {
-        var hay = (s.h + ' ' + s.src + ' ' + (s.sectors || []).join(' ') + ' ' + (s.tickers || []).join(' ')).toLowerCase();
-        if (hay.indexOf(q) < 0) return false;
-      }
-      return true;
-    });
+    var cutoff = L.clock() - state.hours * 3600e3, ts = N.terms(state.query);
+    return world.stories.filter(function (s) { return s.t >= cutoff && N.matches(s, ts); });
   }
 
   /* ---------- news wire ---------- */
-  /* Stories live inside their country. A country with five stories is one entry that opens to
-     five, not five entries repeating the country name. */
-  function wirePanel(world) {
-    var listHost = el('div', { class: 'wire' });
-    var searchNote = el('div', { class: 'wire-note' });
+  /* Stories live inside their country. Countries that are busier than usual come first; the
+     rest are ordered by how much is happening there. */
+  function groupsFor(stories, world, isArchive) {
+    var by = {};
+    stories.forEach(function (s) {
+      var iso = (s.countries || []).filter(function (c) { return U.COUNTRIES[c]; })[0] || '__';
+      var g = by[iso] || (by[iso] = { iso: iso, items: [], score: 0, last: 0, maxImp: 0, act: world.countries[iso] || {}, archive: isArchive, per: {} });
+      g.items.push(s);
+      /* each further story from the same outlet counts for less, so one prolific local feed
+         cannot push its country to the top on volume alone */
+      var n = g.per[s.src] = (g.per[s.src] || 0) + 1;
+      g.score += outlets(s).length * (s.imp / 5) * (L.clock() - s.t < 24 * 3600e3 ? 1.8 : 1) / n;
+      g.last = Math.max(g.last, s.t);
+      g.maxImp = Math.max(g.maxImp, s.imp);
+    });
+    return Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) {
+      var ua = !isArchive && a.act.unusual ? a.act.ratio : 0, ub = !isArchive && b.act.unusual ? b.act.ratio : 0;
+      return (ub - ua) || ((a.iso === '__') - (b.iso === '__')) || (b.score - a.score) || (b.last - a.last);
+    }).map(function (g) { g.items.sort(function (a, b) { return b.t - a.t; }); return g; });
+  }
 
-    function groupsFor(stories, isArchive) {
-      var byCountry = {};
-      stories.forEach(function (st2) {
-        var iso = (st2.countries || []).filter(function (c) { return U.COUNTRIES[c]; })[0] || '__';
-        var g = byCountry[iso] || (byCountry[iso] = { iso: iso, items: [], score: 0, last: 0, maxImp: 0 });
-        g.items.push(st2);
-        var recency = 1 + (Date.now() - st2.t < 24 * 3600e3 ? 0.8 : 0);
-        g.score += (st2.imp / 5) * recency;
-        g.last = Math.max(g.last, st2.t);
-        g.maxImp = Math.max(g.maxImp, st2.imp);
-      });
-      return Object.keys(byCountry).map(function (k) { return byCountry[k]; })
-        .sort(function (a, b) { return (b.score - a.score) || (b.last - a.last); })
-        .map(function (g) {
-          g.items.sort(function (a, b) { return b.t - a.t; });
-          g.archive = isArchive;
-          return g;
-        });
+  function statusLine(world) {
+    var age = N.ageMinutes(world), every = world.everyMinutes || 15;
+    if (age === null) return el('div', { class: 'wire-status bad' }, [world.error || 'Connecting to the news scanner…']);
+    var ok = world.sources.filter(function (x) { return x.ok; }).length;
+    var when = age < 1 ? 'just now' : F.ago(world.scannedAt) + ' ago';
+    if (world.mode === 'snapshot') {
+      return el('div', { class: 'wire-status old' }, ['Saved copy from ' + new Date(world.scannedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) + '. It does not update.']);
     }
+    var late = age > every * 2 + 5;
+    return el('div', { class: 'wire-status' + (late || world.error ? ' old' : ''), title: 'The server scans every ' + every + ' minutes' }, [
+      (late ? 'Out of date: last scan ' : 'Updated ') + when + ' · ' + ok + ' of ' + world.sources.length + ' feeds' +
+      (world.error ? ' · could not refresh: ' + world.error : '')
+    ]);
+  }
+
+  function wirePanel(world) {
+    var listHost = el('div', { class: 'wire' }), status = el('div', {});
 
     function render() {
+      var keep = listHost.scrollTop;
+      L.clear(status);
+      status.appendChild(statusLine(world));
       L.clear(listHost);
-      L.clear(searchNote);
 
-      /* archive results, when a search has been run */
-      if (state.archive) {
-        var a = state.archive;
-        var head = el('div', { class: 'arch-head' }, [
-          el('b', { text: 'Archive: “' + a.q + '”' }),
-          a.loading ? el('span', { class: 'arch-load', text: 'searching…' })
-            : el('span', { text: a.stories.length + ' result' + (a.stories.length === 1 ? '' : 's') +
-                ' · ' + (a.source === 'gdelt' ? 'GDELT archive' : 'built-in corpus') }),
-          el('button', { class: 'mini', text: 'clear', onclick: function () { state.archive = null; render(); } })
-        ]);
-        listHost.appendChild(head);
+      if (state.search) {
+        var a = state.search, all = a.own.concat(a.older);
+        listHost.appendChild(el('div', { class: 'arch-head' }, [
+          el('b', { text: 'Search: “' + a.q + '”' }),
+          el('span', { class: a.loading ? 'arch-load' : '', text: a.loading ? 'searching…'
+            : a.own.length + ' from the last 30 days' + (a.older.length ? ' · ' + a.older.length + ' older' : '') }),
+          el('button', { class: 'mini', text: 'clear', onclick: function () { state.search = null; render(); } })
+        ]));
         if (a.note) listHost.appendChild(el('div', { class: 'arch-note', text: a.note }));
-        if (!a.loading) {
-          groupsFor(a.stories, true).forEach(function (g) { listHost.appendChild(countryGroup(g, world)); });
-        }
-        listHost.appendChild(el('div', { class: 'arch-div', text: 'live wire' }));
+        if (!a.loading && !all.length) listHost.appendChild(UIx.empty('No stories found', 'Try fewer or different words.'));
+        groupsFor(all, world, true).forEach(function (g) { listHost.appendChild(countryGroup(g, world)); });
+        listHost.appendChild(el('div', { class: 'arch-div', text: 'latest news' }));
       }
 
       var items = filtered(world);
-      if (!items.length) {
-        listHost.appendChild(UIx.empty('Nothing in this window', 'Widen the time range.'));
-        return;
-      }
-      groupsFor(items, false).forEach(function (g) { listHost.appendChild(countryGroup(g, world)); });
+      if (items.length) groupsFor(items, world, false).forEach(function (g) { listHost.appendChild(countryGroup(g, world)); });
+      else if (!world.stories.length) {
+        listHost.appendChild(UIx.empty(world.error ? 'No news to show' : 'Loading the latest news…', world.error ? 'Lumen only shows real stories, so this stays empty until the scanner answers.' : ''));
+      } else listHost.appendChild(UIx.empty('Nothing matches in this time range', state.query ? 'Press Enter to search the last 30 days and older.' : 'Pick a longer range.'));
+      listHost.scrollTop = keep;
     }
 
     var search = el('input', {
-      class: 'wire-s', type: 'search', placeholder: 'filter, or press Enter to search the archive…',
-      value: state.query,
+      class: 'wire-s', type: 'search', placeholder: 'Filter, or press Enter to search older news', value: state.query,
       oninput: L.debounce(function (e) { state.query = e.target.value; render(); }, 200)
     });
     search.addEventListener('keydown', function (e) {
-      if (e.key !== 'Enter') return;
       var q = search.value.trim();
-      if (!q) return;
-      runArchive(q, world, render);
+      if (e.key !== 'Enter' || !q) return;
+      var mine = state.search = { q: q, own: [], older: [], loading: true };
+      render();
+      N.search(world, q).then(function (r) {
+        if (state.search !== mine) return;          /* cleared, or a newer search was started */
+        state.search = r;
+        state.query = search.value = '';            /* the results are listed; stop filtering the rest */
+        render();
+      });
     });
 
-    var p = UIx.panel('', {
-      class: 'p-wire bare',
-      actions: [
-        UIx.toggleRow([{ v: 24, n: '24h' }, { v: 72, n: '3d' }, { v: 168, n: '7d' }, { v: 720, n: '30d' }], state.hours, function (v) {
-          state.hours = +v; refreshAll(world);
-        }),
-        UIx.select([
-          { v: 90, n: 'back 3m' }, { v: 365, n: 'back 1y' }, { v: 1095, n: 'back 3y' }, { v: 2920, n: 'back 8y' }
-        ], state.archiveDays, function (v) { state.archiveDays = +v; }, 'arch-range')
-      ]
-    }, [search, searchNote, listHost]);
+    var ranges = UIx.toggleRow([{ v: 24, n: '24h' }, { v: 72, n: '3d' }, { v: 168, n: '7d' }, { v: 720, n: '30d' }], state.hours, function (v) {
+      state.hours = +v;
+      L.$$('.seg-b', ranges).forEach(function (b, i) { b.classList.toggle('on', [24, 72, 168, 720][i] === state.hours); });
+      refreshAll(world);
+      if (state.hours > 168) N.load(world, 30).then(function () { refreshAll(world); });
+    });
+    var p = UIx.panel('', { class: 'p-wire bare', actions: [ranges] }, [search, status, listHost]);
     p._render = render;
+    p._status = function () { L.clear(status); status.appendChild(statusLine(world)); };
     render();
     return p;
   }
 
-  /* Archive search. GDELT is the only provider that works with no key and no proxy, and it
-     indexes back to 2017. When the host blocks outbound requests — a sandboxed page does — we
-     fall back to the built-in corpus and say which one answered. */
-  function runArchive(q, world, render) {
-    state.archive = { q: q, stories: [], loading: true, source: null, note: null };
-    render();
-    var P = global.PROVIDERS;
-    P.searchArchive(q, { days: state.archiveDays })
-      .then(function (res) {
-        if (!res.stories.length) {
-          var loc = P.searchLocal(q, world, { days: state.archiveDays });
-          state.archive = {
-            q: q, stories: loc.stories, loading: false, source: 'local',
-            note: 'The archive returned nothing for that query, so this is the built-in corpus instead.'
-          };
-        } else {
-          state.archive = { q: q, stories: res.stories, loading: false, source: 'gdelt', note: null };
-        }
-        render();
-      })
-      .catch(function (err) {
-        var loc = P.searchLocal(q, world, { days: state.archiveDays });
-        state.archive = {
-          q: q, stories: loc.stories, loading: false, source: 'local',
-          note: 'Could not reach the GDELT archive (' + String(err.message || err).slice(0, 90) +
-            '). Showing matches from the built-in corpus instead. Live archive search needs a host that allows outbound requests — it works from the local file and from a Netlify deploy, but not inside a sandboxed page.'
-        };
-        render();
-      });
-  }
-
   function countryGroup(g, world) {
     var meta = U.COUNTRIES[g.iso];
-    var name = meta ? meta.n : 'Unattributed';
+    var name = meta ? meta.n : 'Global';
     var open = !!state.openCountry[g.iso + (g.archive ? ':a' : '')];
     var key = g.iso + (g.archive ? ':a' : '');
 
@@ -179,8 +142,9 @@
     var head = el('div', { class: 'cgrp-h' }, [
       el('i', { class: 'cgrp-caret', text: '▸' }),
       el('b', { class: 'cgrp-n', text: name }),
+      !g.archive && g.act.unusual ? el('span', { class: 'cgrp-up', text: g.act.ratio.toFixed(1) + '× usual',
+        title: g.act.n24 + ' stories in the last 24 hours, against ' + g.act.avg + ' on a normal day' }) : null,
       el('span', { class: 'cgrp-c', text: String(g.items.length) }),
-      g.maxImp >= 5 ? el('span', { class: 'cgrp-hot', title: 'carries an impact-5 story', text: '●' }) : null,
       el('span', { class: 'cgrp-t', text: F.ago(g.last) })
     ]);
     var body = el('div', { class: 'cgrp-b' });
@@ -210,10 +174,8 @@
     var row = el('article', { class: 'st k-' + s.k + (s.imp >= 5 ? ' hot' : '') });
     row.appendChild(el('div', { class: 'st-line' }, [el('h4', { class: 'st-h', text: s.h })]));
     row.appendChild(el('div', { class: 'st-foot' }, [
-      el('span', { class: 'st-src', text: s.src }),
-      UIx.simBadge(s),
-      s.archive ? UIx.badge('archive', 'i') : null,
-      el('span', { class: 'st-ago', text: s.archive ? F.date(new Date(s.t)) : F.ago(s.t) }),
+      el('span', { class: 'st-src', text: s.src + (outlets(s).length > 1 ? ' +' + (outlets(s).length - 1) + ' more' : '') }),
+      el('span', { class: 'st-ago', text: s.archive ? F.date(new Date(s.t)) : (s.dated === false ? 'seen ' : '') + F.ago(s.t), title: s.dated === false ? 'This feed gives no publish time, so this is when Lumen first saw it' : '' }),
       el('i', { class: 'st-caret', text: '▾' })
     ]));
 
@@ -234,6 +196,22 @@
     return row;
   }
 
+  /* one entry per news organisation, in the order they published */
+  function outlets(s) {
+    var seen = {};
+    return (s.outlets || []).slice().sort(function (a, b) { return a.t - b.t; })
+      .filter(function (o) { if (seen[o.src]) return false; seen[o.src] = 1; return true; });
+  }
+  function sourceList(s) {
+    var os = outlets(s);
+    return el('section', { class: 'roll-sec' }, [
+      el('h5', { text: os.length > 1 ? 'Reported by ' + os.length + ' outlets' : 'Read the article' }),
+      el('ul', { class: 'src-list' }, os.map(function (o) {
+        return el('li', {}, [el('a', { href: o.url, target: '_blank', rel: 'noopener noreferrer', text: o.src }), el('span', { text: o.h })]);
+      }))
+    ]);
+  }
+
   /* Everything about a story lives in the roll-down: what it touches, the cascade it implies,
      and what it connects to. Nothing opens a separate window. */
   function buildRoll(panel, s, world) {
@@ -250,7 +228,8 @@
       if (chip) tags.appendChild(chip);
     });
     (s.tickers || []).slice(0, 4).forEach(function (t) {
-      tags.appendChild(UIx.tickerChip(t, function (x) { global.APP.execute('chart ' + x); }));
+      var e = U.findEntity(t);
+      tags.appendChild(el('span', { class: 'chip tick', title: t, text: e ? e.n + ' ' + t : t }));
     });
     if (s.choke) {
       var cp = U.CHOKEPOINTS.filter(function (x) { return x.id === s.choke; })[0];
@@ -258,33 +237,24 @@
     }
     panel.appendChild(el('div', { class: 'roll-meta' }, [
       el('span', { class: 'st-k', text: s.k }),
-      el('span', { text: 'impact ' + s.imp + '/5' }),
-      el('span', { text: new Date(s.t).toISOString().slice(0, 16).replace('T', ' ') + 'Z' })
+      s.archive ? null : el('span', { text: 'importance ' + s.imp + '/5' }),
+      el('span', { text: (s.dated === false ? 'first seen ' : '') + new Date(s.t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) })
     ]));
-    panel.appendChild(tags);
     if (s.summary) panel.appendChild(el('p', { class: 'roll-sum', text: s.summary }));
+    panel.appendChild(tags);
+    panel.appendChild(sourceList(s));
 
-    /* --- cascade, simplified --- */
-    panel.appendChild(cascadeBlock(s, world));
-
-    /* --- links, simplified --- */
-    panel.appendChild(linkBlock(s, world));
-
-    if (s.url) {
-      panel.appendChild(el('div', { class: 'roll-src' }, [
-        s.sim
-          ? el('span', { text: 'Generated story — no article to open. Source template: ' })
-          : el('span', { text: 'Source: ' }),
-        el('a', { href: s.url, target: '_blank', rel: 'noopener noreferrer', text: s.src })
-      ]));
-    }
+    /* Most real stories set off no chain and link no two companies. Then these add nothing. */
+    var c = cascadeBlock(s, world), l = linkBlock(s, world);
+    if (c) panel.appendChild(c);
+    if (l) panel.appendChild(l);
   }
 
   function cascadeBlock(s, world) {
     var C = global.CASCADE;
     var seeds = C.seedsForStory(s);
     var seedId = seeds[0] ? seeds[0].id : null;
-    if (!seedId) return el('div');
+    if (!seedId) return null;
     var sev = M.clamp(0.35 + (s.imp / 5) * 0.5, 0.2, 0.95);
     var run = C.propagate(seedId, sev, { maxDepth: 5, minP: 0.12 });
     var ex = C.expressions(run);
@@ -302,7 +272,7 @@
 
     var wrap = el('section', { class: 'roll-sec' });
     wrap.appendChild(el('h5', {}, [
-      'If this runs',
+      'Possible knock-on effects',
       el('button', { class: 'mini', text: 'full cascade →', onclick: function (e) {
         e.stopPropagation(); global.APP.go('cascade', { seed: seedId, sev: sev });
       } })
@@ -335,27 +305,21 @@
         }))
       ]) : null
     ]));
+    wrap.appendChild(el('p', { class: 'roll-sum', text: 'A what-if built from fixed assumptions, not a forecast. The percentages are guesses written into the model.' }));
     return wrap;
   }
 
   function linkBlock(s, world) {
     var LK = global.LINKER;
-    /* pick the two things this story is really about */
-    var a = (s.tickers || [])[0];
-    if (!a && (s.sectors || []).length) {
-      var ind = U.findIndustry(s.sectors[0]);
-      if (ind) a = ind.leaders[0].t;
-    }
-    var b = (s.countries || [])[0];
-    if (a && b && (s.tickers || []).length > 1 && U.findEntity(s.tickers[1])) {
-      /* if the story names two instruments, that pair is more interesting than name↔country */
-      b = s.tickers[1];
-    }
-    if (!a || !b) return el('div');
+    /* only when the story itself names two things worth comparing */
+    var ts = (s.tickers || []).filter(function (t) { return U.findEntity(t); });
+    var home = ts[0] && (U.findEntity(ts[0]) || {}).c;
+    var a = ts[0], b = ts[1] || (s.countries || []).filter(function (c) { return c !== home; })[0];
+    if (!a || !b) return null;
 
     var r;
     try { r = LK.analyse(a, b, { world: world, days: 90 }); } catch (e) { r = null; }
-    if (!r || r.error) return el('div');
+    if (!r || r.error || !r.paths[0]) return null;
 
     var wrap = el('section', { class: 'roll-sec' });
     wrap.appendChild(el('h5', {}, [
@@ -369,8 +333,7 @@
       el('span', { class: 'ml-score t-' + tone, text: String(r.strength) }),
       el('div', { class: 'ml-b' }, [
         el('b', { text: r.a.n + ' ↔ ' + r.b.n }),
-        el('span', { text: r.verdict.toLowerCase() + ' · ' + r.agreement + '/3 channels agree' +
-          (r.stats ? ' · 90d correlation ' + r.stats.corr.toFixed(2) : '') })
+        el('span', { text: r.verdict.toLowerCase() + ' · ' + r.agreement + ' of ' + r.channels + ' checks agree' })
       ])
     ]));
     if (r.paths[0]) {
@@ -393,8 +356,7 @@
         UIx.impactDots(s.imp),
         el('span', { class: 'st-k', text: s.k }),
         el('span', { class: 'st-src', text: s.src }),
-        UIx.simBadge(s),
-        el('span', { class: 'st-ago', text: new Date(s.t).toISOString().slice(0, 16).replace('T', ' ') + 'Z' })
+        el('span', { class: 'st-ago', text: new Date(s.t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) })
       ]),
       el('h3', { text: s.h }),
       s.summary ? el('p', { class: 'note', text: s.summary }) : null,
@@ -416,7 +378,7 @@
       }));
     }
 
-    body.push(el('h4', { class: 'sd-sub', text: 'Run this as a scenario' }));
+    if (seeds.length) body.push(el('h4', { class: 'sd-sub', text: 'Run this as a scenario' }));
     body.push(el('div', { class: 'sd-seeds' }, seeds.map(function (sd) {
       var node = global.CASCADE.NODE_BY_ID[sd.id];
       return el('button', {
@@ -424,15 +386,8 @@
       }, ['→ ' + node.n + '  ', UIx.badge('match ' + Math.round(sd.w * 100) + '%', 'i')]);
     })));
 
-    if (s.url) {
-      body.push(el('p', { class: 'note' }, [
-        s.sim
-          ? el('span', { text: 'This is a generated story, so there is no article to open. The link below goes to the wire this source template represents.' })
-          : el('span', { text: 'Open the original: ' }),
-        el('a', { href: s.url, target: '_blank', rel: 'noopener noreferrer', text: s.url })
-      ]));
-    }
-    UIx.modal(s.k.toUpperCase() + ' · ' + (U.COUNTRIES[(s.countries || [])[0]] || {}).n, body, { class: 'wide' });
+    body.push(sourceList(s));
+    UIx.modal(s.k.toUpperCase() + ' · ' + ((U.COUNTRIES[(s.countries || [])[0]] || {}).n || 'Global'), body, { class: 'wide' });
   }
 
   function closeModals() { L.$$('.modal-back').forEach(function (m) { m.remove(); }); }
@@ -445,7 +400,11 @@
     var actions = [
       UIx.toggleRow([
         { v: 'news', n: 'Attention' }, { v: 'conflict', n: 'Conflict' }, { v: 'energy', n: 'Energy' }, { v: 'trade', n: 'Trade' }
-      ], state.overlay, function (v) { state.overlay = v; paint(world); }),
+      ], state.overlay, function (v) {
+        state.overlay = v;
+        L.$$('.p-map .seg-b').forEach(function (b, i) { b.classList.toggle('on', ['news', 'conflict', 'energy', 'trade'][i] === v); });
+        paint(world);
+      }),
       el('button', { class: 'mini', text: 'reset view', onclick: function () { if (map) map.reset(); } })
     ];
 
@@ -460,7 +419,6 @@
       };
       host.addEventListener('mousemove', function (e) { map.moveTip(e); });
       paint(world);
-      L.bus.on('projection', function (v) { map.setProjection(v); paint(world); });
     }, 0);
 
     L.clear(legend);
@@ -476,7 +434,9 @@
     return p;
   }
 
-  function paint(world) {
+  L.bus.on('projection', function (v) { if (map && L.$('.map-host')) { map.setProjection(v); paint(global.APP.world); } });
+
+  function paint(world, keepView) {
     if (!map) return;
     var kindFilter = state.overlay === 'news' ? null : function (s) {
       if (state.overlay === 'conflict') return s.k === 'conflict' || (s.f && s.f.war > 0.2);
@@ -484,12 +444,12 @@
       if (state.overlay === 'trade') return s.k === 'trade' || s.k === 'supplychain';
       return true;
     };
-    var stories = world.stories.filter(function (s) { return s.imp >= state.minImp; });
+    var stories = world.stories;
     map.setHeat(global.WORLDMAP.heatFromStories(stories, state.hours, kindFilter));
     map.setPins(global.WORLDMAP.pinsFromStories(stories.filter(function (s) { return !kindFilter || kindFilter(s); }), state.hours, 24));
     map.setArcs(global.WORLDMAP.arcsFromStories(stories.filter(function (s) { return !kindFilter || kindFilter(s); }), state.hours, 16));
     map.highlight(state.focus ? [state.focus] : null);
-    if (state.focus) map.focusCountry(state.focus);
+    if (state.focus && !keepView) map.focusCountry(state.focus);
   }
 
   function setFocus(iso, world) {
@@ -513,13 +473,12 @@
     }
   }
 
-  function refreshAll(world) {
-    var wire = L.$('.p-wire');
-    if (wire && wire._render) wire._render();
-    var fp = L.$('.p-focus');
-    if (fp && fp._render) fp._render();
-    paint(world);
+  function refreshAll(world, keepView) {
+    ['.p-wire', '.p-focus', '.rail'].forEach(function (c) { var n = L.$(c); if (n && n._render) n._render(); });
+    paint(world, keepView);
   }
+  /* new stories arrived while the Desk is open: redraw without moving the reader or the map */
+  L.bus.on('news', function (world) { if (L.$('.desk')) refreshAll(world, true); });
 
   function showChoke(cp, world) {
     UIx.modal(cp.n, [
@@ -586,17 +545,17 @@
     var wrap = el('div', { class: 'brief' });
     if (!meta) { wrap.appendChild(UIx.empty('No profile for ' + iso)); return wrap; }
     var stories = world.stories.filter(function (s) { return (s.countries || []).indexOf(iso) >= 0; });
-    var recent = stories.filter(function (s) { return s.t > Date.now() - state.hours * 3600e3; });
+    var recent = stories.filter(function (s) { return s.t > L.clock() - state.hours * 3600e3; }), act = world.countries[iso] || {};
     var leaders = U.allLeaders().filter(function (l) { return l.c === iso; });
     var chokes = U.CHOKEPOINTS.filter(function (cp) { return cp.at.indexOf(iso) >= 0; });
 
     wrap.appendChild(el('div', { class: 'grid4' }, [
-      UIx.stat('Region', U.REGIONS[meta.r]),
-      UIx.stat('Index', meta.idx || '—'),
-      UIx.stat('Stories in window', String(recent.length)),
-      UIx.stat('Weight', (meta.w * 100).toFixed(0) + '/100', { title: 'Relative geopolitical and financial weight used to scale the models' })
+      UIx.stat('Last 24 hours', String(act.n24 || 0), { sub: 'stories' }),
+      UIx.stat('A normal day', act.avg === undefined ? 'learning' : String(act.avg), { sub: act.avg === undefined ? 'needs ' + (world.baselineDays + 1) + ' days of scans' : 'stories' }),
+      UIx.stat('Compared with usual', act.ratio === undefined ? '—' : act.ratio.toFixed(1) + '×', { tone: act.unusual ? 'warn' : 'n' }),
+      UIx.stat('Main share index', meta.idx || '—')
     ]));
-    wrap.appendChild(el('div', { class: 'kv' }, [
+    if ((meta.ex || []).length) wrap.appendChild(el('div', { class: 'kv' }, [
       el('b', { text: 'Exports / leverage:' }),
       el('span', { text: (meta.ex || []).join(', ') || '—' })
     ]));
@@ -607,20 +566,11 @@
       ]));
     }
     if (leaders.length) {
-      wrap.appendChild(el('h4', { text: 'Listed leaders' }));
-      wrap.appendChild(UIx.table(
-        [{ t: 'Ticker' }, { t: 'Company' }, { t: 'Industry' }, { t: 'Last', align: 'r' }, { t: 'Chg', align: 'r' }],
+      wrap.appendChild(el('h4', { text: 'Major listed companies' }));
+      wrap.appendChild(UIx.table([{ t: 'Ticker' }, { t: 'Company' }, { t: 'Industry' }, { t: 'Stories, 7 days', align: 'r' }],
         leaders.map(function (l) {
-          var q = global.MARKET.quote(l.t, world);
-          return {
-            _class: 'clk',
-            _click: function () { global.APP.execute('chart ' + l.t); },
-            cells: [l.t, l.n, l.sectorName.split(' —')[0],
-              { t: q ? F.num(q.price, 2) : '—', align: 'r' },
-              { node: el('span', { class: q && q.chgPct >= 0 ? 'up' : 'down', text: q ? F.pct(q.chgPct) : '—' }), align: 'r' }]
-          };
-        })
-      ));
+          return [l.t, l.n, l.sectorName.split(' —')[0], { t: String(mentions(world, l.t)), align: 'r' }];
+        })));
     }
     wrap.appendChild(el('h4', { text: 'Latest' }));
     var list = el('div', { class: 'wire compact' });
@@ -635,102 +585,88 @@
     var ind = U.findIndustry(id);
     if (!ind) { UIx.toast('Unknown sector: ' + id, 'warn'); return; }
     var rows = ind.leaders.map(function (l) {
-      var q = global.MARKET.quote(l.t, world);
-      return {
-        _class: 'clk', _click: function () { closeModals(); global.APP.execute('chart ' + l.t); },
-        cells: [l.t, l.n, (U.COUNTRIES[l.c] || {}).n || l.c,
-          { t: F.usdc(l.mcap), align: 'r' },
-          { t: q ? F.num(q.price, 2) : '—', align: 'r' },
-          { node: el('span', { class: q && q.chgPct >= 0 ? 'up' : 'down', text: q ? F.pct(q.chgPct) : '—' }), align: 'r' },
-          { node: UIx.sparkline(q ? q.spark : [], 70, 20), align: 'r' },
-          l.note]
-      };
+      return [l.t, l.n, (U.COUNTRIES[l.c] || {}).n || l.c, { t: String(mentions(world, l.t)), align: 'r' }, l.note];
     });
+    var recent = world.stories.filter(function (s) { return (s.sectors || []).indexOf(id) >= 0; }).slice(0, 8);
     var expKeys = Object.keys(ind.exp);
     UIx.modal(ind.icon + ' ' + ind.n, [
-      el('h4', { class: 'sd-sub', text: 'Macro factor betas' }),
+      el('h4', { class: 'sd-sub', text: 'Latest stories' }),
+      recent.length ? el('div', { class: 'wire compact' }, recent.map(function (s) { return storyRow(s, world); })) : UIx.empty('No recent stories'),
+      el('h4', { class: 'sd-sub', text: 'Major companies' }),
+      UIx.table([{ t: 'Ticker' }, { t: 'Company' }, { t: 'Country' }, { t: 'Stories, 7 days', align: 'r' }, { t: 'Why it matters' }], rows),
+      el('h4', { class: 'sd-sub', text: 'Assumed sensitivity to world events' }),
       UIx.canvasBox('', expKeys.length * 20 + 10, function (cv) {
         global.CHART.hbars(cv, expKeys.map(function (k) { return { k: global.LINKER.FACTOR_NAMES[k] || k, v: ind.exp[k] }; }),
           { fmt: function (v) { return v.toFixed(2); }, labelW: 120 });
-      }),
-      el('h4', { class: 'sd-sub', text: 'Global leaders' }),
-      UIx.table([{ t: 'Ticker' }, { t: 'Company' }, { t: 'Country' }, { t: 'Mkt cap', align: 'r' }, { t: 'Last', align: 'r' }, { t: 'Chg', align: 'r' }, { t: '30d', align: 'r' }, { t: 'Why it matters' }], rows)
+      })
     ], { class: 'wide' });
   }
 
   /* ---------- right rail ---------- */
-  function watchPanel(world) {
-    var host = el('div', {});
-    function render() {
+  function mentions(world, t) {
+    var from = L.clock() - 7 * 86400e3;
+    return world.stories.filter(function (s) { return s.t > from && (s.tickers || []).indexOf(t) >= 0; }).length;
+  }
+  function railHost(world) {
+    var host = el('div', { class: 'rail' });
+    host._render = function () {
       L.clear(host);
-      var wl = L.state.settings.watchlist;
-      if (!wl.length) { host.appendChild(UIx.empty('Watchlist empty', 'Type: watch NVDA')); return; }
-      host.appendChild(UIx.table([{ t: 'Sym' }, { t: 'Last', align: 'r' }, { t: 'Chg', align: 'r' }, { t: '', align: 'r' }],
-        wl.map(function (t) {
-          var q = global.MARKET.quote(t, world);
-          return {
-            _class: 'clk', _click: function () { global.APP.execute('chart ' + t); },
-            cells: [t,
-              { t: q ? F.num(q.price, q.price > 1000 ? 0 : 2) : '—', align: 'r' },
-              { node: el('span', { class: q && q.chgPct >= 0 ? 'up' : 'down', text: q ? F.pct(q.chgPct) : '—' }), align: 'r' },
-              { node: UIx.sparkline(q ? q.spark : [], 60, 18), align: 'r' }]
-          };
-        })));
-    }
-    render();
-    return UIx.panel('Watchlist', { icon: '👁', class: 'p-watch' }, [host]);
+      [busyPanel, industryPanel, watchPanel, feedsPanel].forEach(function (f) { host.appendChild(f(world)); });
+    };
+    host._render();
+    return host;
   }
 
-  function leadersPanel(world) {
-    var rows = [];
-    U.INDUSTRIES.forEach(function (ind) {
-      var qs = ind.leaders.map(function (l) { return global.MARKET.quote(l.t, world); }).filter(Boolean);
-      if (!qs.length) return;
-      var avg = M.mean(qs.map(function (q) { return q.chgPct; }));
-      var best = qs.slice().sort(function (a, b) { return b.chgPct - a.chgPct; })[0];
-      rows.push({ ind: ind, avg: avg, best: best });
-    });
-    rows.sort(function (a, b) { return b.avg - a.avg; });
-    return UIx.panel('Industry Board', { icon: '🏭', class: 'p-ind' }, [
-      UIx.table([{ t: 'Industry' }, { t: 'Avg', align: 'r' }, { t: 'Leader', align: 'r' }],
-        rows.map(function (r) {
-          return {
-            _class: 'clk', _click: function () { showSector(r.ind.id, world); },
-            cells: [
-              { node: el('span', {}, [el('i', { class: 'dot', style: { background: r.ind.color } }), ' ' + r.ind.n.split(' —')[0]]) },
-              { node: el('span', { class: r.avg >= 0 ? 'up' : 'down', text: F.pct(r.avg) }), align: 'r' },
-              { node: el('span', {}, [r.best.t + ' ', el('i', { class: r.best.chgPct >= 0 ? 'up' : 'down', text: F.pct(r.best.chgPct) })]), align: 'r' }
-            ]
-          };
-        }))
+  function busyPanel(world) {
+    var rows = Object.keys(world.countries).filter(function (c) { return U.COUNTRIES[c]; })
+      .map(function (c) { return { c: c, a: world.countries[c] }; });
+    var learnt = rows.some(function (r) { return r.a.ratio !== undefined; });
+    rows = learnt ? rows.filter(function (r) { return r.a.n24 >= 3; }).sort(function (a, b) { return b.a.ratio - a.a.ratio; })
+      : rows.filter(function (r) { return r.a.n24; }).sort(function (a, b) { return b.a.n24 - a.a.n24; });
+    var need = (world.baselineDays || 3) + 1, day = world.startedAt ? Math.min(need, Math.floor((L.clock() - world.startedAt) / 86400e3) + 1) : 1;
+    return UIx.panel(learnt ? 'Busier than usual' : 'Most covered today', { icon: '📈', class: 'p-busy' }, [
+      learnt || !rows.length ? null : el('p', { class: 'note small', text: 'Learning what a normal day looks like for each country: day ' + day + ' of ' + need + '. After that, this shows who is unusually busy.' }),
+      rows.length ? UIx.table([{ t: 'Country' }, { t: '24h', align: 'r' }].concat(learnt ? [{ t: 'Usual', align: 'r' }, { t: '', align: 'r' }] : []),
+        rows.slice(0, 8).map(function (r) {
+          return { _class: 'clk', _click: function () { setFocus(r.c, world); }, cells: [U.COUNTRIES[r.c].n, { t: String(r.a.n24), align: 'r' }].concat(
+            learnt ? [{ t: String(r.a.avg), align: 'r' }, { t: r.a.ratio.toFixed(1) + '×', align: 'r', class: r.a.unusual ? 'warn' : '' }] : []) };
+        })) : UIx.empty('No stories yet')
     ]);
   }
 
-  function flowPanel(world) {
-    var sum = global.WHALES.summarise(world.flows, 24);
-    return UIx.panel('Large-Holder Flow · 24h', { icon: '🐋', class: 'p-flow',
-      actions: [el('button', { class: 'mini', text: 'open', onclick: function () { global.APP.go('whales'); } })] }, [
-      el('div', { class: 'grid3' }, [
-        UIx.stat('Net', F.usdc(sum.net), { tone: sum.net >= 0 ? 'up' : 'down', sub: sum.bias }),
-        UIx.stat('To exchanges', F.usdc(sum.inflow), { tone: 'down' }),
-        UIx.stat('Off exchanges', F.usdc(sum.outflow), { tone: 'up' })
-      ]),
-      UIx.canvasBox('', Math.max(50, sum.byAsset.slice(0, 5).length * 20 + 8), function (cv) {
-        global.CHART.hbars(cv, sum.byAsset.slice(0, 5), { fmt: function (v) { return F.usdc(v); }, labelW: 52 });
-      })
+  function industryPanel(world) {
+    var from = L.clock() - state.hours * 3600e3, n = {};
+    world.stories.forEach(function (s) { if (s.t > from) (s.sectors || []).forEach(function (x) { n[x] = (n[x] || 0) + 1; }); });
+    var rows = U.INDUSTRIES.filter(function (i) { return n[i.id]; }).sort(function (a, b) { return n[b.id] - n[a.id]; });
+    return UIx.panel('Industries in the news', { icon: '🏭', class: 'p-ind' }, [
+      rows.length ? UIx.table([{ t: 'Industry' }, { t: 'Stories', align: 'r' }], rows.map(function (i) {
+        return { _class: 'clk', _click: function () { showSector(i.id, world); }, cells: [
+          { node: el('span', {}, [el('i', { class: 'dot', style: { background: i.color } }), ' ' + i.n.split(' —')[0]]) }, { t: String(n[i.id]), align: 'r' }] };
+      })) : UIx.empty('No stories yet')
     ]);
   }
 
-  function calendarPanel(world) {
-    var upcoming = world.calendar.filter(function (e) { return e.t > Date.now() - 3600e3; })
-      .sort(function (a, b) { return a.t - b.t; }).slice(0, 7);
-    return UIx.panel('Event Calendar', { icon: '📅', class: 'p-cal' }, [
-      upcoming.length ? UIx.table([{ t: 'When' }, { t: 'Event' }, { t: 'Imp', align: 'r' }],
-        upcoming.map(function (e) {
-          var d = new Date(e.t);
-          return [d.toISOString().slice(5, 16).replace('T', ' ') + 'Z', e.n,
-            { node: UIx.impactDots(e.imp), align: 'r' }];
-        })) : UIx.empty('No scheduled events in range')
+  function watchPanel(world) {
+    var wl = L.state.settings.watchlist;
+    return UIx.panel('Watchlist', { icon: '👁', class: 'p-watch' }, [
+      wl.length ? UIx.table([{ t: 'Name' }, { t: 'Stories, 7 days', align: 'r' }], wl.map(function (t) {
+        return { _class: 'clk', _click: function () { var e = U.findEntity(t); state.query = e ? e.n.split(/[ (]/)[0] : t; global.APP.go('desk'); },
+          cells: [{ node: el('span', {}, [t + ' ', el('small', { class: 'dimt', text: (U.findEntity(t) || {}).n || '' })]) }, { t: String(mentions(world, t)), align: 'r' }] };
+      })) : UIx.empty('Watchlist empty', 'Type: watch NVDA'),
+      el('p', { class: 'note small', text: 'Prices are not connected yet, so none are shown.' })
+    ]);
+  }
+
+  function feedsPanel(world) {
+    var bad = world.sources.filter(function (x) { return !x.ok; }), ok = world.sources.length - bad.length;
+    return UIx.panel('News feeds', { icon: '📡', class: 'p-feeds' }, [
+      world.sources.length ? el('details', {}, [
+        el('summary', { text: ok + ' of ' + world.sources.length + ' working' + (bad.length ? ' · failed: ' + bad.map(function (x) { return x.outlet; }).join(', ') : '') }),
+        UIx.table([{ t: 'Feed' }, { t: 'Read', align: 'r' }, { t: 'Kept', align: 'r' }], world.sources.map(function (x) {
+          return [x.outlet + ' (' + x.id + ')', { t: x.ok ? String(x.items) : 'failed', align: 'r', class: x.ok ? '' : 'down', title: x.error || '' }, { t: x.ok ? String(x.kept) : '', align: 'r' }];
+        })),
+        el('p', { class: 'note small', text: '“Kept” counts new finance-related stories from the latest scan. Everything else is dropped.' })
+      ]) : UIx.empty('Not connected')
     ]);
   }
 

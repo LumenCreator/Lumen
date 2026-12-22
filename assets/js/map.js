@@ -286,9 +286,9 @@
   MapView.prototype.showTip = function (iso, name) {
     var h = this.heat[iso], meta = U.COUNTRIES[iso];
     var lines = [];
-    if (meta) lines.push(U.REGIONS[meta.r] + (meta.idx ? ' · ' + meta.idx : ''));
-    if (h) lines.push(h.n + ' stor' + (h.n === 1 ? 'y' : 'ies') + ' · peak impact ' + h.imp + '/5');
-    else if (meta) lines.push('no flagged activity in window');
+    if (meta && meta.idx) lines.push(meta.idx);
+    if (h) lines.push(h.n + ' stor' + (h.n === 1 ? 'y' : 'ies') + '');
+    else if (meta) lines.push('no stories in this time range');
     this.showTipRaw(name || (meta ? meta.n : iso), lines.join('  ·  '));
   };
   MapView.prototype.showTipRaw = function (title, sub) {
@@ -315,14 +315,14 @@
 
   /* ---------- derive heat/pins/arcs from stories ---------- */
   function heatFromStories(stories, hours, filterFn) {
-    var cutoff = Date.now() - (hours || 72) * 3600e3;
+    var cutoff = L.clock() - (hours || 72) * 3600e3;
     var acc = {};
     stories.forEach(function (s) {
       if (s.t < cutoff) return;
       if (filterFn && !filterFn(s)) return;
       (s.countries || []).forEach(function (c, i) {
         var e = acc[c] || (acc[c] = { raw: 0, n: 0, imp: 0 });
-        e.raw += (s.imp / 5) * (i === 0 ? 1 : 0.55) * (1 + (Date.now() - s.t < 24 * 3600e3 ? 0.6 : 0));
+        e.raw += (s.imp / 5) * (i === 0 ? 1 : 0.55) * (1 + (L.clock() - s.t < 24 * 3600e3 ? 0.6 : 0));
         e.n++; e.imp = Math.max(e.imp, s.imp);
       });
     });
@@ -332,7 +332,7 @@
   }
 
   function pinsFromStories(stories, hours, limit) {
-    var cutoff = Date.now() - (hours || 48) * 3600e3;
+    var cutoff = L.clock() - (hours || 48) * 3600e3;
     var recent = stories.filter(function (s) { return s.t >= cutoff && s.imp >= 3; })
       .sort(function (a, b) { return (b.imp - a.imp) || (b.t - a.t); }).slice(0, limit || 26);
     var pins = [], used = {};
@@ -363,7 +363,7 @@
   }
 
   function arcsFromStories(stories, hours, limit) {
-    var cutoff = Date.now() - (hours || 48) * 3600e3;
+    var cutoff = L.clock() - (hours || 48) * 3600e3;
     var out = [], seen = {};
     stories.filter(function (s) { return s.t >= cutoff && s.imp >= 3 && (s.countries || []).length > 1; })
       .sort(function (a, b) { return b.imp - a.imp; })

@@ -74,14 +74,14 @@
           el('h3', { text: r.a.n + '  ↔  ' + r.b.n }),
           el('div', {}, [
             UIx.badge(r.verdict, tone),
-            UIx.badge(r.direction + ' correlation', r.direction === 'inverse' ? 'down' : 'up'),
-            UIx.badge(r.agreement + '/3 channels agree', r.agreement >= 2 ? 'up' : 'n')
+            r.stats ? UIx.badge(r.direction + ' correlation', r.direction === 'inverse' ? 'down' : 'up') : null,
+            UIx.badge(r.agreement + ' of ' + r.channels + ' checks agree', r.agreement >= 2 ? 'up' : 'n')
           ])
         ])
       ]),
       el('div', { class: 'vd-bars' }, [
         chanBar('Mechanism', r.scores.mechanism, 'A causal route through supply chains, geography or policy.'),
-        chanBar('Statistics', r.scores.statistical, 'Realised correlation of daily returns over the window.'),
+        r.stats ? chanBar('Statistics', r.scores.statistical, 'Realised correlation of daily returns over the window.') : null,
         chanBar('Narrative', r.scores.narrative, 'How often the wire treats them as one story.')
       ]),
       el('ul', { class: 'vd-read' }, r.read.map(function (line) { return el('li', { text: line }); })),
@@ -122,7 +122,7 @@
 
   function statsPanel(r) {
     if (!r.stats) {
-      return UIx.panel('Statistics', { icon: '📈' }, [UIx.empty('No price proxy for one side', 'Countries and events are proxied by their listed leaders or export basket; some have neither.')]);
+      return UIx.panel('Statistics', { icon: '📈' }, [UIx.empty('Needs real prices', 'Whether these two move together can only be measured from real price history, which is not connected yet.')]);
     }
     var s = r.stats;
     return UIx.panel('Statistics — ' + r.days + ' day window', { icon: '📈', class: 'p-lstats' }, [
@@ -174,7 +174,6 @@
         UIx.impactDots(s.imp),
         el('span', { class: 'st-k', text: s.k }),
         el('span', { class: 'st-src', text: s.src }),
-        UIx.simBadge(s),
         el('span', { class: 'st-ago', text: F.ago(s.t) })
       ]),
       el('h4', { class: 'st-h', text: s.h }),

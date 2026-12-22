@@ -1,76 +1,30 @@
 /* Lumen Terminal — alert rules.
- *
- * Rules are evaluated against the current world whenever it changes and on a timer. Firing is
- * rate-limited per rule so a condition that stays true does not spam; a rule re-arms once its
- * condition has been false for a full cooldown.
- *
- * Delivery is in-app by default. Browser notifications are opt-in and only requested when the
- * user turns them on — never on page load. There is no server, so nothing fires while the tab
- * is closed; that limitation is stated in the UI rather than papered over.
- */
+ * Checked against the latest news each time a new scan arrives. A rule that has fired stays
+ * quiet for its cooldown. Alerts reach the user only while this tab is open. */
 (function (global) {
   'use strict';
   var L = global.Lumen, M = L.M, F = L.F;
 
-  var KEY = 'lumen.alerts.v1';
-  var LOGKEY = 'lumen.alertlog.v1';
+  var KEY = 'lumen.alerts.v2';
+  var LOGKEY = 'lumen.alertlog.v2';
 
   var KINDS = {
-    exhaustion: {
-      n: 'Exhaustion / late-stage move', icon: '🔺',
-      d: 'Fires when a symbol is high in its own range AND has been extended for a while. This is the "who is left to buy" warning — it is designed to fire before the level rather than at it.',
-      defaults: { rank: 0.88, extBars: 4 },
-      fields: [
-        { k: 'sym', n: 'Symbol', type: 'sym' },
-        { k: 'rank', n: 'Percentile above', type: 'num', min: 0.5, max: 1, step: 0.01 },
-        { k: 'extBars', n: 'Bars extended', type: 'num', min: 1, max: 60, step: 1 }
-      ]
-    },
-    level: {
-      n: 'Price level', icon: '📏',
-      d: 'A plain price cross, with the historical context attached so you see what that level has meant before.',
-      defaults: { price: 0, dir: 'above' },
-      fields: [
-        { k: 'sym', n: 'Symbol', type: 'sym' },
-        { k: 'price', n: 'Price', type: 'num' },
-        { k: 'dir', n: 'Direction', type: 'pick', opts: ['above', 'below'] }
-      ]
-    },
-    anomaly: {
-      n: 'Behaviour anomaly', icon: '🎣',
-      d: 'Fires on a sweep, climax, churn or unexplained-volume pattern above your severity threshold.',
-      defaults: { severity: 0.5, detector: 'any' },
-      fields: [
-        { k: 'sym', n: 'Symbol', type: 'sym' },
-        { k: 'detector', n: 'Pattern', type: 'pick', opts: ['any', 'sweep', 'climax', 'churn', 'unexplained', 'absorbed', 'gapfade'] },
-        { k: 'severity', n: 'Min severity', type: 'num', min: 0.1, max: 1, step: 0.05 }
-      ]
-    },
-    crowding: {
-      n: 'Crowded positioning', icon: '👥',
-      d: 'Fires when the positioning composite gets stretched in either direction.',
-      defaults: { threshold: 0.6 },
-      fields: [
-        { k: 'sym', n: 'Symbol', type: 'sym' },
-        { k: 'threshold', n: 'Absolute score above', type: 'num', min: 0.2, max: 1, step: 0.05 }
-      ]
-    },
     news: {
-      n: 'Catalyst in the wire', icon: '📡',
-      d: 'Fires when a story of the chosen class lands at or above an impact threshold.',
+      n: 'Major story', icon: '📡',
+      d: 'Fires when a story of the chosen class lands at or above an importance level.',
       defaults: { cls: 'conflict', imp: 4 },
       fields: [
-        { k: 'cls', n: 'Class', type: 'pick', opts: ['any', 'conflict', 'energy', 'monetary', 'trade', 'supplychain', 'policy', 'sovereign', 'climate'] },
-        { k: 'imp', n: 'Min impact', type: 'num', min: 1, max: 5, step: 1 }
+        { k: 'cls', n: 'Class', type: 'pick', opts: ['any', 'conflict', 'energy', 'monetary', 'trade', 'supplychain', 'policy', 'sovereign', 'climate', 'economy', 'corporate', 'flows'] },
+        { k: 'imp', n: 'Min importance', type: 'num', min: 1, max: 5, step: 1 }
       ]
     },
     disaster: {
       n: 'Disaster response trigger', icon: '🌊',
-      d: 'Fires on a climate or conflict story in a chosen country, and opens the matching response playbook with its buy list.',
-      defaults: { country: 'AU', imp: 4 },
+      d: 'Fires on a natural-disaster story in a chosen country, and opens the matching response playbook with the companies to research.',
+      defaults: { country: 'AU', imp: 3 },
       fields: [
         { k: 'country', n: 'Country', type: 'country' },
-        { k: 'imp', n: 'Min impact', type: 'num', min: 1, max: 5, step: 1 }
+        { k: 'imp', n: 'Min importance', type: 'num', min: 1, max: 5, step: 1 }
       ]
     }
   };
@@ -84,11 +38,8 @@
   }
   function defaults() {
     return [
-      { id: L.uid('a'), kind: 'exhaustion', enabled: true, cooldownH: 24, sym: 'CL=F', rank: 0.88, extBars: 4 },
-      { id: L.uid('a'), kind: 'exhaustion', enabled: true, cooldownH: 24, sym: 'NVDA', rank: 0.90, extBars: 5 },
-      { id: L.uid('a'), kind: 'anomaly', enabled: true, cooldownH: 12, sym: 'SPY', detector: 'any', severity: 0.55 },
-      { id: L.uid('a'), kind: 'news', enabled: true, cooldownH: 6, cls: 'conflict', imp: 5 },
-      { id: L.uid('a'), kind: 'disaster', enabled: true, cooldownH: 24, country: 'AU', imp: 4 }
+      { id: L.uid('a'), kind: 'news', enabled: true, cooldownH: 6, cls: 'any', imp: 5 },
+      { id: L.uid('a'), kind: 'disaster', enabled: true, cooldownH: 24, country: 'AU', imp: 3 }
     ];
   }
   var rules = load();
@@ -150,72 +101,7 @@
   }
 
   function testRule(r, world) {
-    if (r.kind === 'news' || r.kind === 'disaster') return testStoryRule(r, world);
-
-    var sym = r.sym;
-    if (!sym) return null;
-    var bars = global.MARKET.bars(sym, '1d', 400, world);
-    if (!bars || bars.length < 60) return null;
-    var last = bars[bars.length - 1];
-
-    if (r.kind === 'level') {
-      if (!r.price) return null;
-      var prev = bars[bars.length - 2];
-      var crossedUp = r.dir === 'above' && prev.c < r.price && last.c >= r.price;
-      var crossedDn = r.dir === 'below' && prev.c > r.price && last.c <= r.price;
-      if (!crossedUp && !crossedDn) return null;
-      var ex = global.MICRO.exhaustion(bars);
-      return {
-        title: sym + ' crossed ' + F.num(r.price, 2) + ' (' + r.dir + ')',
-        body: 'Now at the ' + (ex.rank * 100).toFixed(0) + 'th percentile of its ' + ex.lookback + '-bar range. ' + (ex.read[0] || ''),
-        tone: r.dir === 'above' ? 'warn' : 'i',
-        action: { view: 'analysis', sym: sym }, data: { rank: ex.rank }
-      };
-    }
-
-    if (r.kind === 'exhaustion') {
-      var e = global.MICRO.exhaustion(bars);
-      if (!e) return null;
-      if (e.rank < (r.rank || 0.88)) return null;
-      if (e.extendedBars < (r.extBars || 4)) return null;
-      var mid = e.horizons[1] || e.horizons[0];
-      return {
-        title: sym + ' is late in its range — potential sell zone',
-        body: F.num(last.c, 2) + ' is the ' + (e.rank * 100).toFixed(0) + 'th percentile, extended ' + e.extendedBars + ' bars. ' +
-          (mid && mid.n >= 12 ? 'From comparable levels it was lower ' + ((1 - mid.pUp) * 100).toFixed(0) + '% of the time over ' + mid.h + ' bars (n=' + mid.n + ').'
-            : 'Too few comparable instances to give a base rate.'),
-        tone: 'warn',
-        action: { view: 'analysis', sym: sym }, data: { rank: e.rank, extendedBars: e.extendedBars }
-      };
-    }
-
-    if (r.kind === 'anomaly') {
-      var an = global.MICRO.anomalies(bars, sym, world);
-      var recent = an.events.filter(function (ev) {
-        return ev.i >= bars.length - 3 && ev.severity >= (r.severity || 0.5) &&
-          (r.detector === 'any' || !r.detector || ev.kind === r.detector);
-      });
-      if (!recent.length) return null;
-      var ev = recent[0];
-      return {
-        title: sym + ': ' + ev.n + ' ' + ev.icon,
-        body: ev.note + ' — a pattern consistent with this behaviour, not proof of it.',
-        tone: 'warn',
-        action: { view: 'analysis', sym: sym }, data: { kind: ev.kind, severity: ev.severity }
-      };
-    }
-
-    if (r.kind === 'crowding') {
-      var cr = global.MICRO.crowding(bars, sym, world);
-      if (!cr || Math.abs(cr.score) < (r.threshold || 0.6)) return null;
-      return {
-        title: sym + ': ' + cr.label.toLowerCase(),
-        body: cr.read,
-        tone: cr.score > 0 ? 'warn' : 'i',
-        action: { view: 'analysis', sym: sym }, data: { score: cr.score }
-      };
-    }
-    return null;
+    return testStoryRule(r, world);
   }
 
   function testStoryRule(r, world) {
@@ -227,8 +113,8 @@
       });
       if (!m.length) return null;
       return {
-        title: 'Catalyst: ' + m[0].h,
-        body: m[0].src + ' · impact ' + m[0].imp + '/5' + (m.length > 1 ? ' · ' + (m.length - 1) + ' more in the last 12h' : ''),
+        title: m[0].h,
+        body: m[0].src + ' · importance ' + m[0].imp + '/5' + (m.length > 1 ? ' · ' + (m.length - 1) + ' more in the last 12h' : ''),
         tone: m[0].imp >= 5 ? 'down' : 'warn',
         action: { view: 'desk' }, data: { storyId: m[0].id }
       };
@@ -237,13 +123,13 @@
     var country = r.country || 'AU';
     var hit = stories.filter(function (s) {
       return s.imp >= (r.imp || 4) && (s.countries || []).indexOf(country) >= 0 &&
-        (s.k === 'climate' || s.k === 'conflict');
+        s.k === 'climate';
     })[0];
     if (!hit) return null;
-    var pbId = hit.k === 'climate' ? guessDisaster(hit.h) : 'quake';
+    var pbId = guessDisaster(hit.h);
     return {
       title: 'Response trigger — ' + ((global.UNIVERSE.COUNTRIES[country] || {}).n || country),
-      body: hit.h + ' — opening the ' + pbId + ' response playbook and its phased buy list.',
+      body: hit.h + ' — opening the ' + pbId + ' response playbook.',
       tone: 'down',
       action: { view: 'flows', tab: 'disaster', playbook: pbId, country: country },
       data: { storyId: hit.id }
@@ -252,11 +138,10 @@
 
   function guessDisaster(text) {
     var t = String(text).toLowerCase();
-    if (/flood|rain|surge|deluge|water level/.test(t)) return 'flood';
-    if (/cyclone|hurricane|typhoon|storm|hail|wind/.test(t)) return 'cyclone';
-    if (/fire|blaze|bushfire|wildfire|burn/.test(t)) return 'bushfire';
-    if (/quake|tsunami|seismic|tremor/.test(t)) return 'quake';
-    if (/drought|heat|dry|water restriction/.test(t)) return 'drought';
+    if (/\b(?:earth)?quakes?\b|tsunami|seismic|tremor/.test(t)) return 'quake';
+    if (/\b(?:bush|wild)?fires?\b|\bblazes?\b/.test(t)) return 'bushfire';
+    if (/cyclone|hurricane|typhoon|\bstorms?\b|\bhail/.test(t)) return 'cyclone';
+    if (/drought|heat ?wave|water restriction/.test(t)) return 'drought';
     return 'flood';
   }
 

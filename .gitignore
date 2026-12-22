@@ -1,2 +1,6 @@
 lumen-artifact.html
+lumen-terminal.html
 node_modules/
+.data/
+.netlify/
+dist/

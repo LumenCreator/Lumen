@@ -25,12 +25,12 @@
   }
 
   function recompute(world) {
-    var bars = global.MARKET.bars(st.sym, st.tf, st.days, world);
+    var bars = global.MARKET.bars(st.sym);
     cache = {
       key: st.sym + '|' + st.tf + '|' + st.days,
       bars: bars,
-      assess: MI.assess(st.sym, bars, world),
-      study: MI.eventStudy(bars, world, st.eventClass)
+      assess: bars.length >= 60 ? MI.assess(st.sym, bars, world) : null,
+      study: bars.length >= 60 ? MI.eventStudy(bars, world, st.eventClass) : null
     };
     render(world);
   }
@@ -38,11 +38,12 @@
   function render(world) {
     if (!bodyEl) return;
     L.clear(bodyEl);
+    if (st.tab === 'alerts') { renderAlerts(world); return; }
+    if (!cache.assess) { bodyEl.appendChild(UIx.empty('Only ' + cache.bars.length + ' bars in this file', 'This needs at least 60. Export a longer history from TradingView.')); return; }
     bodyEl.appendChild(caveat());
     if (st.tab === 'read') renderRead(world);
     else if (st.tab === 'anomalies') renderAnomalies(world);
-    else if (st.tab === 'events') renderEvents(world);
-    else renderAlerts(world);
+    else renderEvents(world);
   }
 
   function caveat() {
@@ -58,7 +59,6 @@
   function renderRead(world) {
     var a = cache.assess, e = a.exhaustion, c = a.crowding;
     if (!e) { bodyEl.appendChild(UIx.empty('Not enough history for ' + st.sym)); return; }
-    var q = global.MARKET.quote(st.sym, world);
 
     bodyEl.appendChild(UIx.panel('Where this is in its own history', { icon: '📍', class: 'p-exh' }, [
       el('div', { class: 'exh-head' }, [
@@ -179,12 +179,12 @@
     bodyEl.appendChild(UIx.panel('After this kind of event, what did ' + st.sym + ' do?', { icon: '⏱', class: 'p-study' }, [
       picker,
       !s || !s.events
-        ? UIx.empty('No events of this class in the window')
+        ? UIx.empty('No events of this kind yet', 'This compares prices with the news Lumen has collected itself, so it gets useful after weeks of scanning, not days.')
         : el('div', {}, [
             el('div', { class: 'grid4' }, [
               UIx.stat('Events found', String(s.events)),
               UIx.stat('Class', s.name),
-              UIx.stat('Window', st.days + ' days'),
+              UIx.stat('News history', Math.max(1, Math.round((Date.now() - (world.startedAt || Date.now())) / 86400e3)) + ' days'),
               UIx.stat('Instrument', st.sym)
             ]),
             UIx.table([{ t: 'Horizon' }, { t: 'n', align: 'r' }, { t: 'Positive', align: 'r' }, { t: 'Base rate', align: 'r' },
@@ -237,7 +237,7 @@
         } })
       ]
     }, [
-      el('p', { class: 'note', text: 'Rules run whenever the world refreshes and every few minutes while this tab is open. There is no server behind this, so nothing fires while the tab is closed — if you need alerts overnight, the check has to run somewhere that stays up.' }),
+      el('p', { class: 'note', text: 'The server scans all day and night, but these alerts only reach you while this tab is open. Phone alerts are a later step. Price alerts will come back once real prices are connected.' }),
       addRow,
       el('div', { class: 'rules' }, A.all().map(function (r) { return ruleRow(r, world); }))
     ]));
@@ -261,7 +261,7 @@
               el('p', { text: e.body })
             ]);
           }))
-        : UIx.empty('No alerts yet', 'Hit "Run checks now" to evaluate every rule against the current world.')
+        : UIx.empty('No alerts yet', 'Hit "Run checks now" to evaluate every rule against the latest news.')
     ]));
   }
 

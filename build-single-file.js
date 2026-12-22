@@ -7,8 +7,9 @@
  * runs from a single file with no server, no build step and no network access. Useful for
  * emailing it, dropping it on a static host, or publishing it as an artifact.
  *
- * Live mode is unavailable in the bundle when the host blocks outbound requests (an artifact
- * does); demo mode is fully functional either way.
+ * There is no news scanner behind a single file, so give it a saved copy of real news:
+ *   node build-single-file.js --fragment --snapshot=.data/news.json
+ * The page then says when the copy was taken and that it does not update.
  */
 const fs = require('fs');
 const path = require('path');
@@ -43,7 +44,16 @@ outHtml = outHtml.replace(/[ \t]*<script src="([^"]+)"><\/script>\n?/g, (_, src)
 });
 if (!scripts.length) throw new Error('no <script src> tags found in index.html');
 
-const bundle = scripts
+const snapArg = args.filter((a) => a.startsWith('--snapshot='))[0];
+let snapshot = '';
+if (snapArg) {
+  const { view } = require('./scanner/scan.mjs');
+  const state = JSON.parse(fs.readFileSync(snapArg.split('=')[1], 'utf8'));
+  // "<" is escaped so a headline can never close the script tag
+  snapshot = 'window.LUMEN_SNAPSHOT = ' + JSON.stringify(view(state, 30, state.scannedAt)).replace(/</g, '\\u003c') + ';\n\n';
+}
+
+const bundle = snapshot + scripts
   .map((src) => '/* ==== ' + src + ' ==== */\n' + safe(read(src)))
   .join('\n\n');
 

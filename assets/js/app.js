@@ -10,39 +10,27 @@
        command bar) — they just no longer occupy a slot in the top nav. */
     routable: ['cascade', 'links'],
     viewNames: { desk: 'Desk', analysis: 'Analysis', flows: 'Money Flows', cascade: 'Cascade', links: 'Link Analysis' },
-    positions: [],
     scenario: null
   };
   global.APP = App;
 
   /* ---------- world ---------- */
-  function buildWorld(seed) {
-    var now = Date.now();
-    var stories = global.FEED.buildStories(seed, 120, now);
-    var calendar = global.FEED.buildCalendar(now - 120 * 86400e3, now + 14 * 86400e3);
-    var wallets = global.WHALES.buildWallets(seed, 46);
-    var world = {
-      seed: seed, now: now, stories: stories, calendar: calendar,
-      threads: global.FEED.buildThreads(stories),
-      wallets: wallets,
-      flows: global.WHALES.buildFlows(seed, wallets, 30, now, { stories: stories }),
-      institutional: global.WHALES.buildInstitutional(seed, now),
-      live: false
-    };
-    global.MARKET.resetShocks();
-    global.MARKET.clearQuotes();
-    return world;
-  }
+  /* One object for the life of the page, updated in place: open panels hold on to it. */
+  App.world = { stories: [], calendar: [], countries: {}, sources: [], scannedAt: null, mode: 'connecting', error: null };
+  L.state.world = App.world;
+  var REFRESH_MINUTES = 5;
 
-  function refreshWorld(seed) {
-    App.world = buildWorld(seed || ('demo-' + Math.floor(Date.now() / 86400000)));
-    L.state.world = App.world;
-    L.bus.emit('world', App.world);
-    runAlerts();
+  function refreshNews(announce) {
+    var before = App.world.scannedAt;
+    return global.NEWS.load(App.world).then(function (w) {
+      L.bus.emit('news', w);
+      if (announce) UIx.toast(w.error || (w.scannedAt === before ? 'No newer scan yet' : 'Showing the latest scan'), w.error ? 'warn' : 'i');
+      if (w.scannedAt !== before) runAlerts();
+    });
   }
 
   /* Alerts are evaluated here rather than inside the Signals view so they keep running
-     whichever view is open. Nothing runs while the tab is closed — there is no server. */
+     whichever view is open. The server scans all the time, but alerts need this tab open. */
   function runAlerts() {
     if (!App.world || !global.ALERTS) return;
     try {
@@ -87,7 +75,7 @@
     switch (cmd.k) {
       case 'link': go('links', { a: cmd.a, b: cmd.b }); break;
       case 'scan': go('links', { scan: cmd.a }); break;
-      case 'backtest': go('analysis', { sym: cmd.sym, tf: cmd.tf, days: cmd.days, tab: 'gaps' }); break;
+      case 'backtest': go('analysis', { sym: cmd.sym, tab: 'gaps' }); break;
       case 'cascade': go('cascade', { seed: cmd.seed, sev: cmd.sev }); break;
       case 'map': {
         var ent = global.LINKER.resolve(cmd.q);
@@ -95,7 +83,7 @@
         else UIx.toast('No country matched "' + cmd.q + '"', 'warn');
         break;
       }
-      case 'chart': go('analysis', { sym: cmd.sym, tf: cmd.tf || '1h', days: 90, tab: 'gaps' }); break;
+      case 'chart': go('analysis', { sym: cmd.sym, tab: 'gaps' }); break;
       case 'watch': {
         var wl = L.state.settings.watchlist;
         if (wl.indexOf(cmd.sym) < 0) { wl.push(cmd.sym); L.saveSettings(); UIx.toast(cmd.sym + ' added to watchlist', 'up'); L.bus.emit('watchlist'); }
@@ -112,7 +100,6 @@
       case 'rebuild': go('flows', { tab: 'disaster', playbook: cmd.playbook, country: cmd.country }); break;
       case 'costs': go('flows', { tab: 'costs', country: cmd.country }); break;
       case 'alerts': go('analysis', { tab: 'alerts' }); break;
-      case 'whales': go('flows', { tab: 'onchain', asset: cmd.asset }); break;
       case 'news': go('desk', { newsQuery: cmd.q }); break;
       case 'goto': go(cmd.view); break;
       case 'risk': showRisk(cmd); break;
@@ -120,7 +107,7 @@
         if (cmd.ent.type === 'country') go('desk', { focus: cmd.ent.id });
         else if (cmd.ent.type === 'sector') go('desk', { sector: cmd.ent.id });
         else if (cmd.ent.type === 'event') go('cascade', { seed: cmd.ent.id, sev: 0.65 });
-        else go('analysis', { sym: cmd.ent.id, tf: '1h', days: 90, tab: 'gaps' });
+        else go('analysis', { sym: cmd.ent.id, tab: 'gaps' });
         break;
       }
       case 'help': showHelp(); break;
@@ -210,73 +197,16 @@
     });
   }
 
-  /* ---------- risk regime ---------- */
-  function riskRegime() {
-    var w = App.world;
-    if (!w) return { k: 'calm', label: 'RISK: —', why: '' };
-    var cutoff = Date.now() - 48 * 3600e3;
-    var recent = w.stories.filter(function (s) { return s.t >= cutoff; });
-    var war = 0, rates = 0, n = 0;
-    recent.forEach(function (s) {
-      war += Math.abs((s.f && s.f.war) || 0) * (s.imp / 5);
-      rates += Math.abs((s.f && s.f.rates) || 0) * (s.imp / 5);
-      n++;
-    });
-    var vix = global.MARKET.quote('VIX', w);
-    var score = (war / Math.max(1, n)) * 3 + (vix ? (vix.price - 15) / 18 : 0);
-    var k = score > 1.15 ? 'high' : score > 0.6 ? 'elev' : 'calm';
-    return {
-      k: k,
-      label: 'RISK: ' + (k === 'high' ? 'ELEVATED' : k === 'elev' ? 'WATCH' : 'CONTAINED'),
-      why: 'Conflict-tagged headline pressure over 48h plus the volatility gauge. VIX ' + (vix ? vix.price.toFixed(1) : '—') + '.'
-    };
-  }
-  App.riskRegime = riskRegime;
-
   /* ---------- settings ---------- */
   function showSettings() {
     var s = L.state.settings;
-    var P = global.PROVIDERS;
-    function keyField(id, label, hint) {
-      var i = el('input', {
-        type: 'password', value: s.keys[id] || '', placeholder: 'not set', autocomplete: 'off',
-        oninput: L.debounce(function () { s.keys[id] = i.value.trim(); L.saveSettings(); }, 300)
-      });
-      return UIx.field(label, i, hint);
-    }
+    var w = App.world, age = global.NEWS.ageMinutes(w);
     var body = [
       el('div', { class: 'set-sec' }, [
-        el('h4', { text: 'Data mode' }),
-        UIx.toggleRow([
-          { v: 'demo', n: 'DEMO — built-in world' },
-          { v: 'live', n: 'LIVE — real providers' }
-        ], s.mode, function (v) {
-          L.setSetting('mode', v);
-          UIx.toast('Mode: ' + v.toUpperCase() + (v === 'live' ? ' — providers will be used where keys and CORS allow' : ''), 'i', 5000);
-        }),
-        el('p', { class: 'note' }, [
-          'DEMO runs a deterministic simulated world: every story, price and flow is generated, and is labelled ',
-          UIx.badge('SIM', 'sim'),
-          '. It exists so the analytics are usable before you have any API keys — never read it as real reporting. ',
-          'LIVE swaps in the providers below.'
-        ])
-      ]),
-      el('div', { class: 'set-sec' }, [
-        el('h4', { text: 'Proxy' }),
-        UIx.field('Proxy base path', (function () {
-          var i = el('input', {
-            type: 'text', value: s.proxyBase, placeholder: '/.netlify/functions/proxy',
-            oninput: L.debounce(function () { L.setSetting('proxyBase', i.value.trim()); }, 300)
-          });
-          return i;
-        })(), 'Marketaux, Etherscan and FMP block direct browser calls. Deploy netlify/functions/proxy.js from this repo, set the keys as environment variables there, and put the function path here. Finnhub and the GDELT archive work without it.')
-      ]),
-      el('div', { class: 'set-sec' }, [
-        el('h4', { text: 'API keys (stored in this browser only)' }),
-        keyField('finnhub', 'Finnhub key', 'Quotes + candles. Works without a proxy.'),
-        keyField('marketaux', 'Marketaux token', 'Entity-tagged news. Needs the proxy.'),
-        keyField('etherscan', 'Etherscan key', 'On-chain balances. Needs the proxy.'),
-        keyField('fmp', 'FMP key', '13F and insider data. Needs the proxy.')
+        el('h4', { text: 'News scanner' }),
+        el('p', { class: 'note', text: age === null ? (w.error || 'Connecting…')
+          : 'Last scan ' + (age < 1 ? 'just now' : F.ago(w.scannedAt) + ' ago') + ', ' + w.sources.filter(function (x) { return x.ok; }).length + ' of ' + w.sources.length + ' feeds answered.' }),
+        el('p', { class: 'note', text: 'The server reads the feeds every 15 minutes, day and night, and keeps 30 days of stories. This page checks for a newer scan every ' + REFRESH_MINUTES + ' minutes. No keys are needed.' })
       ]),
       el('div', { class: 'set-sec' }, [
         el('h4', { text: 'Account & risk' }),
@@ -290,16 +220,6 @@
           L.setSetting('projection', v);
           L.bus.emit('projection', v);
         })
-      ]),
-      el('div', { class: 'set-sec' }, [
-        el('h4', { text: 'Provider reachability' }),
-        UIx.table([{ t: 'Provider' }, { t: 'Gives' }, { t: 'Key' }, { t: 'Direct from browser' }],
-          Object.keys(P.SPECS).map(function (id) {
-            var sp = P.SPECS[id];
-            return [sp.n, sp.gives,
-              sp.needsKey ? (s.keys[id] ? '✓ set' : '— missing') : 'not required',
-              sp.cors ? '✓ yes' : '✗ proxy required'];
-          }))
       ])
     ];
     UIx.modal('Settings', body, { class: 'wide' });
@@ -308,41 +228,43 @@
 
   /* ---------- disclaimer ---------- */
   function maybeDisclaimer() {
-    if (L.state.settings.ackedDisclaimer) return;
+    if (L.state.settings.ackedDisclaimer2) return;
     var m = UIx.modal('Read this first', [
-      el('p', { text: 'Lumen is an analysis terminal. It is not investment advice, and nothing in it is a recommendation to buy or sell anything.' }),
+      el('p', { text: 'Lumen helps you spot and read world news that moves money. It is not financial advice, and nothing in it is a recommendation to buy or sell.' }),
       el('ul', {}, [
-        el('li', {}, ['It ships in ', UIx.badge('DEMO', 'sim'), ' mode: the news, prices, wallets and flows are all simulated by a generator in this repo. They are internally consistent and useful for learning the tools, but they are not real events and backtests run on them are not evidence of an edge.']),
-        el('li', { text: 'Live mode uses third-party APIs you supply keys for. Their data, and any conclusion drawn from it, is your responsibility to verify.' }),
-        el('li', { text: 'The cascade engine outputs hypotheses with explicit probabilities. Those probabilities are modelling assumptions written into the graph, not measured frequencies.' }),
-        el('li', { text: 'Trading is done against Alpaca paper accounts. Do not wire this to a live brokerage account without reviewing the order path yourself.' })
+        el('li', { text: 'The news is real: headlines and links from established outlets, collected every 15 minutes. Always open the article before acting on a headline.' }),
+        el('li', { text: 'Sorting is done by keyword rules, so a story can land under the wrong country or topic.' }),
+        el('li', { text: 'There are no live prices yet. The app never shows a made-up number in their place.' }),
+        el('li', { text: 'Knock-on effects are what-if chains built from fixed assumptions, not forecasts.' })
       ])
     ], {
-      footer: [el('button', { class: 'btn primary', text: 'Understood', onclick: function () { L.setSetting('ackedDisclaimer', true); m.close(); } })]
+      footer: [el('button', { class: 'btn primary', text: 'Understood', onclick: function () { L.setSetting('ackedDisclaimer2', true); m.close(); } })]
     });
   }
 
   /* ---------- boot ---------- */
   function boot() {
-    refreshWorld();
     var nav = L.$('#nav');
     App.views.forEach(function (v) {
       nav.appendChild(el('button', { class: 'nav-b', 'data-view': v, text: App.viewNames[v], onclick: function () { go(v); } }));
     });
     L.$('#btn-settings').addEventListener('click', showSettings);
     L.$('#btn-help').addEventListener('click', showHelp);
-    L.$('#btn-refresh').addEventListener('click', function () {
-      refreshWorld('demo-' + Math.random().toString(36).slice(2, 8));
-      UIx.toast('Regenerated the demo world with a new seed', 'i');
-      go(L.state.view);
-    });
+    L.$('#btn-refresh').addEventListener('click', function () { refreshNews(true); });
     mountCommandBar();
-    setInterval(runAlerts, 180000);
+    setInterval(refreshNews, REFRESH_MINUTES * 60e3);
+    /* a laptop waking up should not show hours-old news until the next tick */
+    document.addEventListener('visibilitychange', function () {
+      var age = global.NEWS.ageMinutes(App.world);
+      if (!document.hidden && (age === null || age >= 15)) refreshNews();
+    });
+    setInterval(function () { var p = L.$('.p-wire'); if (p && p._status) p._status(); }, 60000);
     L.bus.on('alerts', updateAlertBadge);
 
     var initial = (location.hash || '').replace('#', '');
     go(App.views.indexOf(initial) >= 0 ? initial : 'desk');
     maybeDisclaimer();
+    refreshNews();
 
     L.bus.on('watchlist', function () { if (L.state.view === 'desk') go('desk'); });
   }

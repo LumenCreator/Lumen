@@ -6,25 +6,22 @@
   var L = global.Lumen, U = global.UNIVERSE, C = global.CASCADE;
 
   var HELP = [
-    { c: 'link <a> to <b>', d: 'Correlation + mechanism + narrative between any two entities', ex: 'link tsla to crudeoil' },
+    { c: 'link <a> to <b>', d: 'How two companies, countries or commodities are connected', ex: 'link tsla to crudeoil' },
     { c: 'scan <entity>', d: 'Everything most connected to one entity', ex: 'scan hormuz' },
-    { c: 'bt <sym> [tf] [period]', d: 'Run the FVG backtest', ex: 'bt nvda 15m 3m' },
-    { c: 'fvg <sym> [tf] [period]', d: 'Same as bt — gap statistics and strategy', ex: 'fvg cl=f 1h 6m' },
+    { c: 'bt <sym>', d: 'Gap statistics and strategy test on imported prices', ex: 'bt nvda' },
     { c: 'cascade <seed> [severity]', d: 'Propagate a shock through the causal graph', ex: 'cascade me_conflict 0.8' },
     { c: 'what if <text>', d: 'Match free text to the closest scenario seed and run it', ex: 'what if iran closes hormuz' },
     { c: 'map <country>', d: 'Focus the world map', ex: 'map iran' },
-    { c: 'chart <sym> [tf]', d: 'Open a symbol in the chart', ex: 'chart xom 1h' },
+    { c: 'chart <sym>', d: 'Open a symbol in Analysis', ex: 'chart xom' },
     { c: 'watch <sym>', d: 'Add to the watchlist', ex: 'watch lmt' },
     { c: 'unwatch <sym>', d: 'Remove from the watchlist', ex: 'unwatch spy' },
     { c: 'sector <id>', d: 'Show an industry and its global leaders', ex: 'sector defense' },
-    { c: 'signals <sym>', d: 'Behaviour scan: exhaustion, crowding, flagged bars', ex: 'signals cl=f' },
-    { c: 'exhaustion <sym>', d: 'Is this level late in its own range?', ex: 'exhaustion nvda' },
-    { c: 'rebuild <type> [country]', d: 'Disaster response playbook and its buy list', ex: 'rebuild flood au' },
-    { c: 'costs [country]', d: 'Household cost-of-living pressure and who collects', ex: 'costs au' },
+    { c: 'signals <sym>', d: 'Is this price stretched? Needs imported prices', ex: 'signals cl=f' },
+    { c: 'rebuild <type> [country]', d: 'Disaster playbook and the companies involved', ex: 'rebuild flood au' },
+    { c: 'costs [country]', d: 'Household bills and who collects them', ex: 'costs au' },
     { c: 'alerts', d: 'Alert rules and history', ex: 'alerts' },
-    { c: 'whales [asset]', d: 'Large-holder flow ledger', ex: 'whales btc' },
     { c: 'risk <sym> <entry> <stop>', d: 'Position size from your account risk settings', ex: 'risk nvda 178 172' },
-    { c: 'news [country|sector]', d: 'Filter the wire', ex: 'news energy' },
+    { c: 'news <words>', d: 'Filter the news', ex: 'news lithium' },
     { c: 'go <view>', d: 'desk | analysis | flows | cascade | links', ex: 'go analysis' },
     { c: 'help', d: 'This list', ex: 'help' }
   ];
@@ -56,7 +53,7 @@
         else if (PERIODS[q]) days = PERIODS[q];
         else if (/^\d+d$/.test(q)) days = parseInt(q, 10);
       });
-      if (!sym) return { k: 'error', msg: 'Usage: bt <symbol> [timeframe] [period] — e.g. bt nvda 15m 3m' };
+      if (!sym) return { k: 'error', msg: 'Usage: bt <symbol>, for example bt nvda' };
       return { k: 'backtest', sym: sym.toUpperCase(), tf: tf || '15m', days: days || 90 };
     }
 
@@ -108,7 +105,6 @@
     if (cmd === 'watch' && parts[1]) return { k: 'watch', sym: parts[1].toUpperCase() };
     if (cmd === 'unwatch' && parts[1]) return { k: 'unwatch', sym: parts[1].toUpperCase() };
     if (cmd === 'sector' && parts[1]) return { k: 'sector', id: parts[1].toLowerCase() };
-    if (cmd === 'whales') return { k: 'whales', asset: parts[1] ? parts[1].toUpperCase() : null };
     if (cmd === 'news') return { k: 'news', q: parts.slice(1).join(' ') };
     if (cmd === 'go' && parts[1]) return { k: 'goto', view: parts[1].toLowerCase() };
     if (cmd === 'help' || cmd === '?') return { k: 'help' };

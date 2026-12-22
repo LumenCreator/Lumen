@@ -376,7 +376,8 @@
     var mech = ps.length ? M.clamp(ps[0].w * 1.6, 0, 1) : 0;
     var statScore = st ? M.clamp(Math.abs(st.corr) * 1.25, 0, 1) : 0;
     var narrScore = M.clamp(Math.log(1 + nr.count) / Math.log(26), 0, 1) * M.clamp(nr.lift / 2.2, 0.15, 1);
-    var strength = Math.round((mech * 0.42 + statScore * 0.33 + narrScore * 0.25) * 100);
+    /* without real prices there is no statistical check; share its weight instead of scoring it 0 */
+    var strength = Math.round((st ? mech * 0.42 + statScore * 0.33 + narrScore * 0.25 : mech * 0.63 + narrScore * 0.37) * 100);
 
     var dir = st ? (st.corr >= 0 ? 'positive' : 'inverse') : 'undetermined';
     var read = [];
@@ -387,7 +388,7 @@
         ps[0].nodes.slice(1, -1).map(function (x) { return x.n; }).join(' → ') +
         ' — the transmission is real but it is diluted at every step.');
     } else {
-      read.push('No strong structural path was found; anything you see in the price is more likely shared beta to the broad market than a direct relationship.');
+      read.push('No strong structural path was found; so any shared price move is more likely the whole market moving than a direct link.');
     }
 
     if (st) {
@@ -405,7 +406,7 @@
       }
     }
     if (nr.count) {
-      read.push(nr.count + ' stories in the window touch both, ' +
+      read.push(nr.count + (nr.count === 1 ? ' story touches both, ' : ' stories touch both, ') +
         (nr.lift > 1.6 ? 'well above what independence would produce (lift ' + nr.lift.toFixed(1) + '×) — they are being reported as one story'
           : 'about what you would expect by chance (lift ' + nr.lift.toFixed(1) + '×)') + '.');
     } else read.push('No story in the window mentions both — the link is structural, not yet a narrative.');
@@ -417,7 +418,7 @@
     return {
       a: A, b: B, paths: ps, stats: st, narrative: nr,
       scores: { mechanism: mech, statistical: statScore, narrative: narrScore },
-      strength: strength, verdict: verdict, agreement: agree, direction: dir, read: read, days: days
+      strength: strength, verdict: verdict, agreement: agree, channels: st ? 3 : 2, direction: dir, read: read, days: days
     };
   }
 

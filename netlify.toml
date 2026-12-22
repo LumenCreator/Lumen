@@ -1,17 +1,17 @@
-# Lumen Terminal — static site plus one provider proxy function.
+# Lumen: a static page plus two functions.
+#   scan-news  runs by itself every 15 minutes on the published site
+#   news       serves the saved stories at /api/news
 
 [build]
-  publish = "."
+  command = "rm -rf dist && mkdir dist && cp -r index.html assets dist/"
+  publish = "dist"
   functions = "netlify/functions"
+
+[build.environment]
+  NODE_VERSION = "22"
 
 [functions]
   node_bundler = "esbuild"
-
-# The page is static; the function must never be cached.
-[[headers]]
-  for = "/.netlify/functions/*"
-  [headers.values]
-    Cache-Control = "no-store"
 
 [[headers]]
   for = "/assets/js/data/world.js"

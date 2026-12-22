@@ -1,0 +1,13 @@
+{
+  "name": "lumen",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "start": "node tools/serve-local.mjs",
+    "test": "node --test \"tests/*.test.mjs\""
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@netlify/blobs": "^10.0.0"
+  }
+}

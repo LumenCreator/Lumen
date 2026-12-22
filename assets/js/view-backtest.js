@@ -6,42 +6,21 @@
   var st = {
     sym: 'NVDA', tf: '15m', days: 90,
     opts: Object.assign({}, B.DEFAULTS),
-    imported: null, importName: null, period: 'month'
+    period: 'month'
   };
   var cache = { bars: null, gaps: null, stats: null, res: null };
-  var bodyEl = null, curTab = 'gaps', curWorld = null;
+  var bodyEl = null, curTab = 'gaps';
 
-  /* Section of the Analysis view: the host owns symbol, timeframe and period. */
-  function configure(p) {
-    if (!p) return;
-    if (p.sym && p.sym !== st.sym) { st.sym = p.sym; st.imported = null; st.importName = null; }
-    if (p.tf) st.tf = p.tf;
-    if (p.days) st.days = p.days;
-  }
+  /* Section of the Analysis view, which owns the imported prices. */
+  function configure(p) { st.sym = p.sym; st.tf = p.tf; }
   function renderInto(host, world, tab) {
-    curWorld = world;
     curTab = tab || curTab;
     bodyEl = host;
     recompute(world);
   }
-  function importCSV(bars, name) {
-    st.imported = bars; st.importName = name;
-    if (curWorld) recompute(curWorld);
-  }
-  function clearCSV() {
-    st.imported = null; st.importName = null;
-    if (curWorld) recompute(curWorld);
-  }
-  function opts() { return st.opts; }
-  function importedName() { return st.importName; }
-
-  function bars(world) {
-    if (st.imported) return st.imported;
-    return global.MARKET.bars(st.sym, st.tf, st.days, world);
-  }
 
   function recompute(world) {
-    var bs = bars(world);
+    var bs = global.MARKET.bars(st.sym);
     cache.bars = bs;
     cache.gaps = B.detect(bs, st.opts);
     cache.stats = B.stats(bs, cache.gaps, st.tf);
@@ -55,10 +34,9 @@
     if (!host) return;
     L.clear(host);
     if (!cache.bars || cache.bars.length < 30) {
-      host.appendChild(UIx.empty('Not enough bars for ' + st.sym, 'Try a longer period or a higher timeframe.'));
+      host.appendChild(UIx.empty('Not enough bars for ' + st.sym, 'Export a longer history from TradingView.'));
       return;
     }
-    host.appendChild(dataBanner());
     if (curTab === 'gaps') {
       host.appendChild(chartPanel(world));
       host.appendChild(el('div', { class: 'bt-cols' }, [gapStatsPanel(), whenPanel()]));
@@ -71,22 +49,6 @@
     } else if (curTab === 'sweep') {
       host.appendChild(sweepPanel(world));
     }
-  }
-
-  function dataBanner() {
-    var src = st.imported ? 'TradingView CSV (' + st.importName + ')'
-      : (global.PROVIDERS.isLive() ? 'live provider' : 'built-in demo generator');
-    var tone = st.imported ? 'up' : (global.PROVIDERS.isLive() ? 'i' : 'sim');
-    var b = el('div', { class: 'bt-banner tone-' + tone }, [
-      UIx.badge(st.imported ? 'REAL DATA' : (global.PROVIDERS.isLive() ? 'LIVE' : 'SIMULATED'), tone),
-      el('span', {}, ['Bars: ', el('b', { text: String(cache.bars.length) }), ' · ',
-        F.date(new Date(cache.bars[0].t)), ' → ', F.date(new Date(cache.bars[cache.bars.length - 1].t)),
-        ' · source: ', el('b', { text: src })])
-    ]);
-    if (!st.imported && !global.PROVIDERS.isLive()) {
-      b.appendChild(el('span', { class: 'bt-warn', text: 'These prices are generated, not historical. Statistics below describe this synthetic series — they are not evidence that the strategy works in the market. Import a TradingView CSV of the real instrument to test it for real.' }));
-    }
-    return b;
   }
 
   function chartPanel(world) {
@@ -178,17 +140,8 @@
     var cal = s.dayKeys.map(function (k, i) {
       return { d: k, v: s.byDay[k].gaps, ev: s.byDay[k].ev, week: Math.floor(i / 7) };
     });
-    var ratio = s.densityNormalDays ? s.densityEventDays / s.densityNormalDays : 0;
 
     return UIx.panel('When gaps show up', { icon: '🗓', class: 'p-when' }, [
-      el('div', { class: 'grid3' }, [
-        UIx.stat('On event days', F.pctRaw(s.densityEventDays, 2) + ' of bars', { tone: 'warn', sub: s.eventDayCount + ' days' }),
-        UIx.stat('On quiet days', F.pctRaw(s.densityNormalDays, 2) + ' of bars', { sub: s.normalDayCount + ' days' }),
-        UIx.stat('Concentration', ratio ? ratio.toFixed(2) + '×' : '—', { tone: ratio > 1.3 ? 'up' : 'n', sub: 'event vs quiet' })
-      ]),
-      el('p', { class: 'note', text: ratio > 1.3
-        ? 'Displacement clusters on scheduled-event days by a factor of ' + ratio.toFixed(1) + '. If you only want to be at the screen when gaps are likely, the event calendar is the filter that matters most.'
-        : 'Gap formation is fairly evenly spread across event and quiet days in this window — the calendar is not adding much here.' }),
       el('h4', { class: 'sd-sub', text: 'By weekday (gaps per session)' }),
       UIx.canvasBox('', dow.length * 20 + 10, function (cv) {
         global.CHART.hbars(cv, dow, { labelW: 44, neutral: true, fmt: function (v) { return v.toFixed(2); } });
@@ -197,13 +150,12 @@
       UIx.canvasBox('', Math.min(280, hours.length * 16 + 10), function (cv) {
         global.CHART.hbars(cv, hours, { labelW: 56, rowH: 15, neutral: true, fmt: function (v) { return String(v); } });
       }),
-      el('h4', { class: 'sd-sub', text: 'Daily density — outlined cells are scheduled-event days' }),
+      el('h4', { class: 'sd-sub', text: 'Daily density' }),
       UIx.canvasBox('', 110, function (cv) { global.CHART.calendar(cv, cal); }),
       el('h4', { class: 'sd-sub', text: 'Heaviest sessions' }),
-      UIx.table([{ t: 'Date' }, { t: 'Gaps', align: 'r' }, { t: 'Bars', align: 'r' }, { t: 'Event day', align: 'r' }],
+      UIx.table([{ t: 'Date' }, { t: 'Gaps', align: 'r' }, { t: 'Bars', align: 'r' }],
         s.hotDays.slice(0, 8).map(function (d) {
-          return [d.d, { t: String(d.g), align: 'r' }, { t: String(d.n), align: 'r' },
-            { node: d.ev ? UIx.badge('yes', 'warn') : el('span', { text: '—' }), align: 'r' }];
+          return [d.d, { t: String(d.g), align: 'r' }, { t: String(d.n), align: 'r' }];
         }))
     ]);
   }
@@ -234,12 +186,6 @@
       UIx.canvasBox('', 190, function (cv) {
         global.CHART.line(cv, curve.map(function (c) { return c.e; }), { zero: eq0 });
       }),
-      r.n ? el('div', { class: 'ev-split' }, [
-        el('h4', { text: 'Event-day trades vs the rest' }),
-        UIx.table([{ t: 'Cohort' }, { t: 'Trades', align: 'r' }, { t: 'Avg R', align: 'r' }],
-          [['Formed on an event day', { t: String(r.eventTrades), align: 'r' }, { t: r.eventR.toFixed(3), align: 'r' }],
-           ['All other', { t: String(r.n - r.eventTrades), align: 'r' }, { t: r.normalR.toFixed(3), align: 'r' }]])
-      ]) : null,
       el('p', { class: 'note small', text: 'The engine fills at the gap edge when price trades into the zone, stops beyond the far edge plus a buffer, and exits at the R target or on the bar limit. Where a bar touches both stop and target it is booked as a loss. There is no slippage or commission modelled — subtract roughly 0.05–0.15R per trade for a realistic net.' })
     ]);
   }
@@ -379,9 +325,5 @@
     ]);
   }
 
-  global.SEC_BACKTEST = {
-    state: st, configure: configure, render: renderInto,
-    importCSV: importCSV, clearCSV: clearCSV, opts: opts, importedName: importedName,
-    recompute: function (world) { recompute(world); }
-  };
+  global.SEC_BACKTEST = { configure: configure, render: renderInto };
 })(window);

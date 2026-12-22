@@ -28,7 +28,7 @@
       UIx.field('Market', UIx.toggleRow([
         { v: 'AU', n: 'Australia' }, { v: 'US', n: 'United States' }
       ], st.country, function (v) { st.country = v; render(world); }),
-        'Picks resolve to the companies listed in that market. Australia is covered in depth because the building-materials and insurance chain there is unusually concentrated in a few listed names.')
+        'Picks resolve to the companies listed in that market. Several well-known Australian repair and materials companies (Brickworks, Johns Lyng, Boral, Adbri, CSR) have been taken over and can no longer be bought, so a listed owner stands in where there is one.')
     ]);
   }
 
@@ -41,44 +41,13 @@
 
   /* ---------- cost of living ---------- */
   function renderCosts(world) {
-    var items = H.BASKET.map(function (b) {
-      var q = global.MARKET.quote(b.proxy, world);
-      var proxyChg = q ? q.chgPct : 0;
-      /* pressure: how hard this line is squeezing households right now, from the proxy's
-         recent move in the direction that hurts */
-      var bars = global.MARKET.bars(b.proxy, '1d', 90, world);
-      var chg90 = bars.length > 2 ? (bars[bars.length - 1].c - bars[0].c) / bars[0].c * 100 : 0;
-      var pressure = M.clamp((chg90 * b.dir) / 25, -1, 1);
-      return { b: b, q: q, chg90: chg90, pressure: pressure, contribution: pressure * b.share };
-    });
-    var ranked = items.slice().sort(function (a, b) { return b.contribution - a.contribution; });
-    var netSqueeze = M.sum(items.map(function (i) { return i.contribution; }));
-
-    bodyEl.appendChild(UIx.panel('Where the household budget is being squeezed', { icon: '💸', class: 'p-squeeze' }, [
-      el('div', { class: 'grid4' }, [
-        UIx.stat('Net pressure', (netSqueeze * 100).toFixed(0), {
-          tone: netSqueeze > 0.08 ? 'down' : netSqueeze < -0.08 ? 'up' : 'n',
-          sub: netSqueeze > 0.08 ? 'costs rising faster than relief' : netSqueeze < -0.08 ? 'easing' : 'roughly flat'
-        }),
-        UIx.stat('Worst line', ranked[0] ? ranked[0].b.n : '—', { tone: 'down', sub: ranked[0] ? F.pct(ranked[0].chg90, 1) + ' over 90d' : '' }),
-        UIx.stat('Easing most', ranked[ranked.length - 1] ? ranked[ranked.length - 1].b.n : '—', { tone: 'up' }),
-        UIx.stat('Categories tracked', String(H.BASKET.length))
-      ]),
-      UIx.canvasBox('', H.BASKET.length * 22 + 10, function (cv) {
-        global.CHART.hbars(cv, ranked.map(function (i) {
-          return { k: i.b.n, v: i.contribution * 100 };
-        }), { labelW: 140, fmt: function (v) { return v.toFixed(1); } });
-      }),
-      el('p', { class: 'note small', text: 'Each line is its share of a typical household budget multiplied by how far its price proxy has moved in the direction that hurts, over 90 days. It is a directional read on which bills are doing the damage, not a measured CPI basket — and the shares are approximations of household expenditure survey shapes, not a specific release.' })
-    ]));
-
-    bodyEl.appendChild(UIx.panel('The bills, and who collects them', { icon: '🧾', class: 'p-basket' }, [
-      el('div', { class: 'basket' }, ranked.map(function (i) { return basketCard(i, world); }))
+    bodyEl.appendChild(UIx.panel('The household budget, and who collects it', { icon: '🧾', class: 'p-basket' }, [
+      el('p', { class: 'note small', text: 'Biggest bills first. Shares are rough figures based on the general shape of household spending surveys, not an official release. Which bills are rising fastest will appear here once real price data is connected.' }),
+      el('div', { class: 'basket' }, H.BASKET.slice().sort(function (a, b) { return b.share - a.share; }).map(function (b) { return basketCard(b); }))
     ]));
   }
 
-  function basketCard(item, world) {
-    var b = item.b;
+  function basketCard(b) {
     var region = st.country;
     function pickRow(list, tone) {
       return list.filter(function (p) {
@@ -88,12 +57,10 @@
         return String(p.t).indexOf('.AX') < 0;                  /* US view hides ASX lines */
       }).map(function (p) {
         var e = U.findEntity(p.t);
-        var q = global.MARKET.quote(p.t, world);
-        return el('div', { class: 'bc-row clk', onclick: function () { global.APP.execute('chart ' + p.t); } }, [
+        return el('div', { class: 'bc-row' }, [
           el('code', { text: p.t }),
           el('span', { class: 'bc-n', text: e ? e.n : p.t }),
-          el('span', { class: 'bc-w', text: p.w }),
-          el('b', { class: q && q.chgPct >= 0 ? 'up' : 'down', text: q ? F.pct(q.chgPct) : '—' })
+          el('span', { class: 'bc-w', text: p.w })
         ]);
       });
     }
@@ -103,10 +70,8 @@
       el('div', { class: 'bc-h' }, [
         el('span', { class: 'bc-i', text: b.icon }),
         el('b', { text: b.n }),
-        UIx.badge((b.share * 100).toFixed(0) + '% of budget', 'n'),
-        el('span', { class: item.chg90 >= 0 ? 'down' : 'up', text: F.pct(item.chg90, 1) + ' 90d' })
+        UIx.badge('about ' + (b.share * 100).toFixed(0) + '% of budget', 'n')
       ]),
-      UIx.bar(Math.abs(item.pressure) * 100, item.pressure > 0 ? 'down' : 'up'),
       el('p', { class: 'bc-pain', text: b.pain }),
       winners.length ? el('div', { class: 'bc-sec' }, [el('h5', { text: 'Gets paid when this rises' })].concat(winners)) : null,
       losers.length ? el('div', { class: 'bc-sec' }, [el('h5', { text: 'Pays for it' })].concat(losers)) : null
@@ -179,8 +144,8 @@
     tl._render();
     bodyEl.appendChild(tl);
 
-    /* generated buy list */
-    var lp = UIx.panel('Generated stock list', {
+    /* company list */
+    var lp = UIx.panel('Companies to research', {
       icon: '📋', class: 'p-pblist',
       actions: [el('button', { class: 'mini', text: 'copy tickers', onclick: function () {
         var lst = H.buildList(st.playbook, st.country, st.day);
@@ -195,42 +160,37 @@
       var lst = H.buildList(st.playbook, st.country, st.day);
       lpBody.appendChild(el('p', { class: 'note', text: 'Ranked for day ' + st.day + ' after the event: phases that are live now rank above phases that have passed or have not started. Move the slider and the order changes, because the trade in week one is not the trade in month nine.' }));
       lpBody.appendChild(UIx.table(
-        [{ t: '#' }, { t: 'Ticker' }, { t: 'Company' }, { t: 'Role in the chain' }, { t: 'Phase' }, { t: 'Timing' }, { t: 'Last', align: 'r' }, { t: 'Chg', align: 'r' }],
+        [{ t: '#' }, { t: 'Ticker' }, { t: 'Company' }, { t: 'Role in the chain' }, { t: 'Phase' }, { t: 'Timing' }],
         lst.rows.map(function (r, i) {
           var e = U.findEntity(r.t);
-          var q = global.MARKET.quote(r.t, world);
           return {
-            _class: 'clk' + (r.active ? ' win' : ''),
-            _click: function () { global.APP.execute('chart ' + r.t); },
+            _class: r.active ? 'win' : '',
             cells: [
               String(i + 1),
               { node: el('code', { text: r.t }) },
               e ? e.n : r.t,
               e ? (e.note || '—') : '—',
               r.phase.n,
-              { node: r.active ? UIx.badge('live', 'up') : r.upcoming ? UIx.badge('ahead', 'i') : UIx.badge('passed', 'n') },
-              { t: q ? F.num(q.price, 2) : '—', align: 'r' },
-              { node: el('span', { class: q && q.chgPct >= 0 ? 'up' : 'down', text: q ? F.pct(q.chgPct) : '—' }), align: 'r' }
+              { node: r.active ? UIx.badge('live', 'up') : r.upcoming ? UIx.badge('ahead', 'i') : UIx.badge('passed', 'n') }
             ]
           };
         })));
-      lpBody.appendChild(el('p', { class: 'note small', text: 'This is a research starting point, not a portfolio. The chain says who is structurally exposed to the rebuild; it says nothing about whether that exposure is already in the price — which after a widely reported disaster it usually partly is. Check the chart and the exhaustion read on each name before acting, and remember that the insurers in the claims phase are a loss first and a beneficiary later.' }));
+      lpBody.appendChild(el('p', { class: 'note small', text: 'This is a research starting point, not a portfolio. The chain says who is structurally exposed to the rebuild; it says nothing about whether that exposure is already in the price — which after a widely reported disaster it usually partly is. Check each company\'s current price before acting, and remember that the insurers in the claims phase are a loss first and a beneficiary later.' }));
     };
     lp._render();
     bodyEl.appendChild(lp);
 
     /* recent stories that could trigger this */
     var recent = (world.stories || []).filter(function (s) {
-      return s.imp >= 3 && (s.k === 'climate' || s.k === 'conflict') &&
+      return s.k === 'climate' &&
         (s.countries || []).indexOf(st.country) >= 0;
     }).slice(0, 6);
-    bodyEl.appendChild(UIx.panel('Live triggers in the wire', { icon: '📡', class: 'p-trig', count: recent.length }, [
+    bodyEl.appendChild(UIx.panel('Disasters in the news', { icon: '📡', class: 'p-trig', count: recent.length }, [
       recent.length
         ? el('div', { class: 'wire compact' }, recent.map(function (s) {
             return el('article', { class: 'st k-' + s.k, onclick: function () { global.APP.go('desk'); } }, [
               el('div', { class: 'st-top' }, [
-                UIx.impactDots(s.imp), el('span', { class: 'st-k', text: s.k }),
-                el('span', { class: 'st-src', text: s.src }), UIx.simBadge(s),
+                el('span', { class: 'st-src', text: s.src }),
                 el('span', { class: 'st-ago', text: F.ago(s.t) })
               ]),
               el('h4', { class: 'st-h', text: s.h }),
@@ -241,8 +201,8 @@
               ])
             ]);
           }))
-        : UIx.empty('Nothing in the wire for ' + ((U.COUNTRIES[st.country] || {}).n || st.country) + ' right now',
-            'Set a disaster alert in Signals → Alerts and this will open automatically when one lands.')
+        : UIx.empty('No disaster stories for ' + ((U.COUNTRIES[st.country] || {}).n || st.country) + ' right now',
+            'Set a disaster alert in Analysis → Alerts to be told when one lands.')
     ]));
   }
 

@@ -128,6 +128,7 @@
 
     /* trades */
     (opts.trades || []).forEach(function (tr) {
+      if (tr.exitT < view[0].t) return;              /* closed before the visible window */
       var ei = view.findIndex(function (b) { return b.t >= tr.entryT; });
       var xi = view.findIndex(function (b) { return b.t >= tr.exitT; });
       if (ei < 0) return;

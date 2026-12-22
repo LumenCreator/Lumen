@@ -180,14 +180,11 @@
   /* ---------- persisted settings ---------- */
   var SKEY = 'lumen.settings.v1';
   var defaults = {
-    mode: 'demo',                 // 'demo' | 'live'
-    proxyBase: '',                // e.g. /.netlify/functions/proxy
-    keys: { finnhub: '', marketaux: '', etherscan: '', fmp: '' },
     account: { equity: 100000, riskPerTrade: 1.0, maxPositions: 8, maxSectorPct: 30 },
     watchlist: ['SPY', 'NVDA', 'TSLA', 'XOM', 'LMT', 'GC=F', 'CL=F', 'BTC'],
     filters: { region: 'ALL', sector: 'ALL', minImpact: 2 },
     projection: 'robinson',
-    ackedDisclaimer: false
+    ackedDisclaimer2: false
   };
   function deepMerge(base, over) {
     var out = {};
@@ -217,8 +214,7 @@
     focusStory: null,       // story id
     selectedSymbol: 'NVDA',
     scenario: null,         // active cascade run
-    clock: new Date(),
-    live: { ok: false, note: 'demo dataset' }
+    alive: true
   };
   function setSetting(path, value) {
     var parts = path.split('.'), o = state.settings;
@@ -254,6 +250,7 @@
     M: M, F: F,
     el: el, $: $, $$: $$, clear: clear, esc: esc,
     bus: bus, state: state, setSetting: setSetting, saveSettings: function () { saveSettings(state.settings); },
+    clock: function () { return Date.now(); },
     debounce: debounce, uid: uid, dayKey: dayKey, weekdayName: weekdayName, copy: copy
   };
 })(window);

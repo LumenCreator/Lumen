@@ -399,14 +399,7 @@
     var instruments = [];
     sectors.forEach(function (s) {
       s.leaders.forEach(function (l) {
-        var prof = global.MARKET ? global.MARKET.profile(l.t) : { vol: 0.02 };
-        /* expected move: score → sigma multiple → % using the name's own volatility */
-        var sigmas = M.clamp(s.score * 1.5, -4, 4);
-        instruments.push({
-          t: l.t, n: l.n, c: l.c, sector: s.id, sectorName: s.n, color: s.color,
-          score: s.score, expMovePct: sigmas * prof.vol * 100 * Math.sqrt(5),
-          conf: M.clamp(Math.abs(s.score) * 0.9, 0, 0.95)
-        });
+        instruments.push({ t: l.t, n: l.n, c: l.c, sector: s.id, sectorName: s.n, color: s.color, score: s.score, strength: M.clamp(Math.abs(s.score) / 2, 0, 1) });
       });
     });
     instruments.sort(function (a, b) { return b.score - a.score; });
@@ -463,54 +456,26 @@
     });
   }
 
-  /* ---------- map an incoming story to the seeds it evidences ---------- */
+  /* ---------- which scenario, if any, a real story is evidence of ----------
+     Most stories are evidence of none, and then this returns nothing. A chain is only offered
+     when the headline itself says the triggering thing happened in the right place. */
+  var ME = ['IR', 'IL', 'SA', 'QA', 'AE', 'IQ', 'KW', 'BH', 'OM', 'YE', 'LB', 'SY'];
+  var FIGHTING = /\b(?:war|air ?strikes?|strikes? on|missiles?|drone (?:attack|strike)s?|attacks?|invasion|invades?|blockade|naval mines?|shelling|bomb\w*|ceasefire)\b/i;
   function seedsForStory(story) {
-    var out = [];
-    var f = story.f || {};
-    var cs = story.countries || [];
-    var secs = story.sectors || [];
-    function add(id, w) { if (w > 0.1 && NODE_BY_ID[id]) out.push({ id: id, w: w }); }
-    function has(list, arr) { return arr.some(function (x) { return list.indexOf(x) >= 0; }); }
+    var h = String(story.h || ''), k = story.k, cs = (story.countries || []).slice(0, 2), out = [];
+    function inAny(list) { return cs.some(function (c) { return list.indexOf(c) >= 0; }); }
+    function add(id, w) { out.push({ id: id, w: w }); }
 
-    if (story.k === 'conflict') {
-      if (has(cs, ['IR', 'IL', 'SA', 'QA', 'AE', 'IQ', 'EG', 'KW'])) add('me_conflict', 0.9);
-      if (has(cs, ['TW', 'CN', 'KR', 'JP'])) add('taiwan_crisis', 0.85);
-      if (has(cs, ['RU', 'UA', 'PL', 'TR'])) add('russia_escalation', 0.85);
-      if (!out.length) add('me_conflict', 0.5);
-    }
-    if (story.k === 'energy') add('me_conflict', (f.oil || 0) > 0.4 ? 0.6 : 0.35);
-    if (story.k === 'trade') add('tariff_shock', 0.85);
-    if (story.k === 'supplychain') {
-      /* route by what is actually constrained rather than defaulting to a rates story */
-      if (has(secs, ['semis', 'tech']) || has(cs, ['TW'])) add('taiwan_crisis', 0.7);
-      else if (has(secs, ['mining', 'battery', 'autos'])) add('tariff_shock', 0.6);
-      else add('tariff_shock', 0.45);
-    }
-    if (story.k === 'monetary') add('rate_shock', (f.rates || 0) > 0.2 ? 0.85 : 0.5);
-    if (story.k === 'sovereign') add('credit_event', 0.6);
-    if (story.k === 'flows') add((f.rates || 0) > 0.2 ? 'rate_shock' : 'china_stimulus', 0.4);
-    if (story.k === 'climate') add('nat_disaster', 0.8);
-    if (story.k === 'policy') {
-      if ((f.war || 0) > 0.2) add('me_conflict', 0.45);
-      else if ((f.rates || 0) > 0.2) add('rate_shock', 0.45);
-      else add('tariff_shock', 0.4);
-    }
-    if (story.k === 'corporate') {
-      if (has(secs, ['semis'])) add('taiwan_crisis', 0.35);
-      else if (has(secs, ['energy'])) add('me_conflict', 0.3);
-      else add('tariff_shock', 0.25);
-    }
-    /* anything genuinely unclassifiable lands on whichever factor it moved most */
-    if (!out.length) {
-      var best = null, bv = 0;
-      var map = { oil: 'me_conflict', war: 'me_conflict', rates: 'rate_shock',
-        china: 'china_stimulus', inflation: 'rate_shock', consumer: 'rate_shock', usd: 'rate_shock' };
-      for (var k in f) { if (Math.abs(f[k]) > bv) { bv = Math.abs(f[k]); best = map[k]; } }
-      add(best || 'rate_shock', 0.25);
-    }
-    var seen = {};
-    return out.sort(function (a, b) { return b.w - a.w; })
-      .filter(function (x) { if (seen[x.id]) return false; seen[x.id] = 1; return true; });
+    if ((k === 'conflict' && FIGHTING.test(h) && inAny(ME)) || (story.choke === 'hormuz' && /\bHormuz\b/.test(h))) add('me_conflict', story.choke === 'hormuz' ? 0.9 : 0.75);
+    if (k === 'conflict' && FIGHTING.test(h) && inAny(['RU', 'UA'])) add('russia_escalation', 0.75);
+    if (/\bTaiwan\b/.test(h) && (k === 'conflict' || /blockade|drills?|invasion/i.test(h))) add('taiwan_crisis', 0.75);
+    if (k === 'trade' && /\b(?:tariffs?|trade war|export (?:controls?|bans?|curbs?|restrictions?)|sanctions?|embargo)\b/i.test(h)) add('tariff_shock', 0.8);
+    if (k === 'monetary' && (story.f || {}).rates > 0 && inAny(['US', 'EU', 'GB', 'JP'])) add('rate_shock', 0.8);
+    if (inAny(['CN']) && /\bstimulus\b/i.test(h)) add('china_stimulus', 0.8);
+    if (/\b(?:defaults? on|debt default|bank (?:run|collapse|failure)s?|bailout)\b/i.test(h)) add('credit_event', 0.75);
+    if (/\b(?:cyber ?attacks?|ransomware|hack(?:ed|ers)?)\b/i.test(h) && /\b(?:grid|pipeline|ports?|power|banks?|airports?|infrastructure)\b/i.test(h)) add('cyber_infra', 0.7);
+    if (k === 'climate' && story.imp >= 3) add('nat_disaster', 0.75);
+    return out.sort(function (a, b) { return b.w - a.w; });
   }
 
   global.CASCADE = {

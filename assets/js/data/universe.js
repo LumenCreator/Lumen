@@ -1,6 +1,5 @@
-/* Lumen Terminal — reference universe.
-   Static reference values (market caps, exposures, weights) are approximations used to seed
-   models and the demo dataset. In LIVE mode quotes/caps are overwritten by the data providers. */
+/* Lumen Terminal — reference universe: countries, chokepoints, industries and major companies.
+   Exposures and weights are modelling assumptions, not measurements. */
 (function (global) {
   'use strict';
 
@@ -8,7 +7,7 @@
   var REGIONS = {
     NAM: 'North America', LATAM: 'Latin America', EU: 'Europe', UK: 'United Kingdom',
     MENA: 'Middle East & N. Africa', AFR: 'Sub-Saharan Africa', EEU: 'Eastern Europe & Russia',
-    SAS: 'South Asia', EAS: 'East Asia', SEA: 'Southeast Asia', OCE: 'Oceania'
+    SAS: 'South Asia', OTH: 'Other', EAS: 'East Asia', SEA: 'Southeast Asia', OCE: 'Oceania'
   };
 
   /* ---------- countries: capital coords, region, market weight, exports ---------- */
@@ -66,6 +65,18 @@
     AU: { n: 'Australia', r: 'OCE', ll: [-35.3, 149.1], w: 0.44, ex: ['iron', 'lng', 'lithium', 'coal'], idx: 'ASX' },
     NZ: { n: 'New Zealand', r: 'OCE', ll: [-41.3, 174.8], w: 0.14, ex: ['dairy'], idx: 'NZX' }
   };
+
+  /* News can break anywhere, so every other country on the map gets a basic entry too. */
+  COUNTRIES.EU = { n: 'Europe (EU)', r: 'EU', ll: [50.85, 4.35], w: 0.6, ex: [], idx: 'SX5E' };
+  (global.WORLD_GEOMETRY || []).forEach(function (g) {
+    if (g.id.length !== 2 || COUNTRIES[g.id]) return;
+    var ring = g.r[0], x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    for (var i = 0; i < ring.length; i += 2) {
+      x0 = Math.min(x0, ring[i]); x1 = Math.max(x1, ring[i]);
+      y0 = Math.min(y0, ring[i + 1]); y1 = Math.max(y1, ring[i + 1]);
+    }
+    COUNTRIES[g.id] = { n: g.n, r: 'OTH', ll: [(y0 + y1) / 200, (x0 + x1) / 200], w: 0.1, ex: [], idx: null };
+  });
 
   /* ---------- maritime / energy chokepoints ---------- */
   var CHOKEPOINTS = [
@@ -173,7 +184,7 @@
       exp: { oil: 0.35, rates: -0.55, usd: -0.20, war: 0.10, china: 0.65, consumer: 0.25, inflation: -0.10 },
       leaders: [
         { t: '300750.SZ', n: 'CATL', c: 'CN', mcap: 1.5e11, note: '~35% global battery share' },
-        { t: '051910.KS', n: 'LG Energy Solution', c: 'KR', mcap: 7.0e10, note: 'Non-China cell supply' },
+        { t: '373220.KS', n: 'LG Energy Solution', c: 'KR', mcap: 7.0e10, note: 'Non-China cell supply' },
         { t: 'ALB', n: 'Albemarle', c: 'US', mcap: 1.2e10, note: 'Lithium price beta' },
         { t: 'ENPH', n: 'Enphase', c: 'US', mcap: 9.0e9, note: 'Residential solar + rate sensitive' },
         { t: 'FSLR', n: 'First Solar', c: 'US', mcap: 2.0e10, note: 'Non-China panel supply' },
@@ -276,7 +287,7 @@
         { t: 'MC.PA', n: 'LVMH', c: 'FR', mcap: 3.2e11, note: 'China luxury demand' },
         { t: 'NKE', n: 'Nike', c: 'US', mcap: 1.1e11, note: 'Asia supply chain + China' },
         { t: 'MCD', n: "McDonald's", c: 'US', mcap: 2.1e11, note: 'Defensive value trade-down' },
-        { t: '2330.TW', n: 'Uniqlo/Fast Retailing', c: 'JP', mcap: 1.0e11, note: 'Asia discretionary' },
+        { t: '9983.T', n: 'Fast Retailing (Uniqlo)', c: 'JP', mcap: 1.0e11, note: 'Asia discretionary' },
         { t: 'PG', n: 'Procter & Gamble', c: 'US', mcap: 3.8e11, note: 'Staples pricing power' }
       ]
     },
@@ -287,7 +298,7 @@
         { t: 'BTC', n: 'Bitcoin', c: 'US', mcap: 1.3e12, note: 'Liquidity/debasement proxy' },
         { t: 'ETH', n: 'Ethereum', c: 'US', mcap: 4.0e11, note: 'Settlement layer; staking yield' },
         { t: 'COIN', n: 'Coinbase', c: 'US', mcap: 6.0e10, note: 'Exchange volume beta' },
-        { t: 'MSTR', n: 'MicroStrategy', c: 'US', mcap: 5.0e10, note: 'Levered BTC treasury' },
+        { t: 'MSTR', n: 'Strategy (MicroStrategy)', c: 'US', mcap: 5.0e10, note: 'Levered BTC treasury' },
         { t: 'MARA', n: 'MARA Holdings', c: 'US', mcap: 6.0e9, note: 'Hashrate + power costs' },
         { t: 'IBIT', n: 'iShares Bitcoin Trust', c: 'US', mcap: 5.0e10, note: 'Institutional flow gauge' },
         { t: 'HOOD', n: 'Robinhood', c: 'US', mcap: 3.5e10, note: 'Retail risk appetite' },

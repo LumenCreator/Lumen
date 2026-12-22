@@ -321,23 +321,16 @@
     var bottom = ex.instruments.slice(-10).reverse();
     function rows(list) {
       return list.map(function (x) {
-        var q = global.MARKET.quote(x.t, world);
-        return {
-          _class: 'clk', _click: function () { global.APP.execute('chart ' + x.t); },
-          cells: [x.t, x.n, x.sectorName.split(' —')[0],
-            { t: q ? F.num(q.price, 2) : '—', align: 'r' },
-            { node: el('span', { class: x.expMovePct >= 0 ? 'up' : 'down', text: F.pct(x.expMovePct, 1) }), align: 'r' },
-            { node: UIx.bar(x.conf * 100, x.expMovePct >= 0 ? 'up' : 'down'), align: 'r' }]
-        };
+        return [x.t, x.n, x.sectorName.split(' —')[0], { node: UIx.bar(x.strength * 100, x.score >= 0 ? 'up' : 'down') }];
       });
     }
-    var hdr = [{ t: 'Sym' }, { t: 'Name' }, { t: 'Industry' }, { t: 'Last', align: 'r' }, { t: 'Implied 1w', align: 'r' }, { t: 'Conf', align: 'r' }];
-    return UIx.panel('Instrument expressions', { icon: '🎯', class: 'p-instr' }, [
+    var hdr = [{ t: 'Sym' }, { t: 'Name' }, { t: 'Industry' }, { t: 'Assumed effect' }];
+    return UIx.panel('Companies most affected', { icon: '🎯', class: 'p-instr' }, [
       el('div', { class: 'two-col' }, [
-        el('div', {}, [el('h4', { text: 'Longs the chain favours' }), UIx.table(hdr, rows(top))]),
-        el('div', {}, [el('h4', { text: 'Shorts / avoid' }), UIx.table(hdr, rows(bottom))])
+        el('div', {}, [el('h4', { text: 'Assumed to gain' }), UIx.table(hdr, rows(top))]),
+        el('div', {}, [el('h4', { text: 'Assumed to lose' }), UIx.table(hdr, rows(bottom))])
       ]),
-      el('p', { class: 'note small', text: 'Implied move = sector score scaled to each name\'s own volatility over roughly a week. It is a sizing hint, not a forecast: it assumes the chain plays out at the severity you set and that historical volatility holds.' })
+      el('p', { class: 'note small', text: 'Which way each company is assumed to be pushed if this scenario plays out. It says nothing about the current price or whether the news is already priced in.' })
     ]);
   }
 

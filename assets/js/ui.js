@@ -44,11 +44,6 @@
     return wrap;
   }
 
-  function simBadge(story) {
-    if (!story || story.sim !== true) return null;
-    return badge('SIM', 'sim', 'Simulated story from the built-in demo world — not real reporting. Switch to LIVE mode in Settings for real wires.');
-  }
-
   function sectorChip(secId, onClick) {
     var ind = U.findIndustry(secId);
     if (!ind) return null;
@@ -209,7 +204,7 @@
 
   global.UI = {
     register: register, get: get, views: views,
-    panel: panel, stat: stat, badge: badge, tone: tone, impactDots: impactDots, simBadge: simBadge,
+    panel: panel, stat: stat, badge: badge, tone: tone, impactDots: impactDots,
     sectorChip: sectorChip, tickerChip: tickerChip, countryChip: countryChip,
     sparkline: sparkline, canvasBox: canvasBox, table: table, empty: empty, bar: bar,
     field: field, select: select, number: number, slider: slider, toggleRow: toggleRow,

@@ -1,6 +1,9 @@
-# Lumen: a static page plus two functions.
-#   scan-news  runs by itself every 15 minutes on the published site
-#   news       serves the saved stories at /api/news
+# Lumen: a static page plus five functions.
+#   scan-news    runs by itself every 15 minutes on the published site
+#   scan-prices  the same, between news scans; off until EODHD_KEY and LUMEN_PASSWORD are set
+#   news         serves the saved stories at /api/news
+#   prices       serves one price history at /api/prices
+#   unlock       checks the password at /api/unlock
 
 [build]
   command = "rm -rf dist && mkdir dist && cp -r index.html assets dist/"

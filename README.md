@@ -10,11 +10,18 @@ data is missing, it says so.
 ## Put it online (Netlify)
 
 1. In Netlify choose **Add new project → Import an existing project**, and pick this repository.
-2. Set the branch to deploy. Leave every other setting alone; `netlify.toml` has them.
-3. Deploy, then open the site. The first visit runs the first scan and takes about 5 seconds.
+2. Change **Branch to deploy** to `claude/admiring-johnson-0kqgkf`. Netlify suggests the
+   repository's default branch, which does not contain Lumen. Leave every other setting alone;
+   `netlify.toml` has them.
+3. Optional: add the two share price settings below now, which saves a second deploy.
+4. Deploy, then open the site. The first visit runs the first scan and can take 10 seconds or so.
 
 After that it scans by itself every 15 minutes, with nothing open.
 Scheduled scans run only on the published site, not on preview deploys.
+
+Netlify's free plan gives 300 credits a month and takes the site offline when they run out. By
+our estimate the scans use 25 to 60 of them. Each deploy uses 15, and every push to the branch
+is a deploy, so group changes together.
 
 ### Turn on share prices
 

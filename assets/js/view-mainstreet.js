@@ -42,7 +42,7 @@
   /* ---------- cost of living ---------- */
   function renderCosts(world) {
     bodyEl.appendChild(UIx.panel('The household budget, and who collects it', { icon: '🧾', class: 'p-basket' }, [
-      el('p', { class: 'note small', text: 'Biggest bills first. Shares are rough figures based on the general shape of household spending surveys, not an official release. Which bills are rising fastest will appear here once real price data is connected.' }),
+      el('p', { class: 'note small', text: 'Biggest bills first. Shares are rough figures based on the general shape of household spending surveys, not an official release.' }),
       el('div', { class: 'basket' }, H.BASKET.slice().sort(function (a, b) { return b.share - a.share; }).map(function (b) { return basketCard(b); }))
     ]));
   }

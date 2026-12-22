@@ -237,7 +237,7 @@
         } })
       ]
     }, [
-      el('p', { class: 'note', text: 'The server scans all day and night, but these alerts only reach you while this tab is open. Phone alerts are a later step. Price alerts will come back once real prices are connected.' }),
+      el('p', { class: 'note', text: 'The server scans all day and night, but these alerts only reach you while this tab is open. Phone alerts are a later step. Price alerts are not built yet.' }),
       addRow,
       el('div', { class: 'rules' }, A.all().map(function (r) { return ruleRow(r, world); }))
     ]));

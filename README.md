@@ -13,8 +13,26 @@ data is missing, it says so.
 2. Set the branch to deploy. Leave every other setting alone; `netlify.toml` has them.
 3. Deploy, then open the site. The first visit runs the first scan and takes about 5 seconds.
 
-After that it scans by itself every 15 minutes, with nothing open. There are no keys to set up.
+After that it scans by itself every 15 minutes, with nothing open.
 Scheduled scans run only on the published site, not on preview deploys.
+
+### Turn on share prices
+
+The news works without this. Prices need two settings, because the provider's terms let you use
+its prices yourself but not show them to anyone else.
+
+1. Get a free key at [eodhd.com](https://eodhd.com) (no card).
+2. In Netlify, open the project, then **Project configuration → Environment variables**, and add:
+   - `EODHD_KEY`: the key
+   - `LUMEN_PASSWORD`: a password of at least 10 characters
+3. Deploy again. The site now asks for that password once on each device, and the first prices
+   arrive within about 15 minutes.
+
+The free plan allows 20 price requests a day, so it covers live ideas and country funds. The
+$19.99 a month plan covers every company in the app; nothing needs changing here to use it.
+
+Never put the key or password in a file in this repository. On your own computer, use a `.env`
+file next to `package.json`; git ignores it.
 
 ## Run it on your own computer
 
@@ -37,8 +55,7 @@ Opening `index.html` directly shows no news, because there is no scanner behind 
 | **Analysis** | Behaviour, gap and strategy tests on a price history you export from TradingView. |
 | **Money Flows** | Who collects each household bill, and which companies are involved after a disaster. Reference lists, not live data. |
 
-Not built yet: share prices, AI reading of
-stories, phone alerts.
+Not built yet: AI reading of stories, phone alerts, live prices during the day.
 
 ## Limits worth knowing
 
@@ -47,9 +64,13 @@ stories, phone alerts.
 - **It covers what these feeds publish.** Countries without a local feed appear only when an
   international outlet writes about them. All sources are in English.
 - **15 minutes is slow for markets.** Prices react to big headlines in seconds.
-- **No idea can be called an opportunity yet.** Two of the six checks need share prices: has it
-  already moved, and did similar news pay off before? Until prices are connected they show as
-  “not checked”, and the best an idea can reach is “check the price”.
+- **“Opportunity” will be rare, and slow to appear.** It needs all six checks, and the last one
+  needs at least 8 similar past ideas that Lumen saw itself, most of which paid off within a
+  week. That record starts empty and takes weeks or months to build.
+- **Prices are closing prices**, collected after each market shuts. A share can move a long way
+  before the next one. Check a live price before acting.
+- **Some markets have no prices**: Japan, Hong Kong, India, Italy and Saudi Arabia are not
+  covered. Their country funds, listed in the US, are.
 - **Ideas come from a dozen fixed patterns** in `scanner/leads.mjs`, such as a rate cut, a new
   tariff or a mine closing. News that fits none of them is never flagged.
 - **Exchange rates are daily**, not live.
@@ -65,9 +86,11 @@ stories, phone alerts.
     scanner/classify.mjs    what a headline is about, and whether it belongs
     scanner/leads.mjs       which stories are ideas, and the six checks
     scanner/fx.mjs          daily exchange rates
+    scanner/prices.mjs      closing prices, and spending the daily allowance well
+    scanner/access.mjs      the password lock
     scanner/scan.mjs        fetch, merge repeats, save, compare with normal
     scanner/*-store.mjs     storage: Netlify Blobs online, a file locally
-    netlify/functions/      scan-news (every 15 minutes), news (GET /api/news)
+    netlify/functions/      scan-news (every 15 minutes), scan-prices, and the page's own addresses
     tools/serve-local.mjs   the local server
     tests/                  npm test
     index.html, assets/     the page: plain scripts, no build step

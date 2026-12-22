@@ -16,7 +16,7 @@
 
   /* ---------- world ---------- */
   /* One object for the life of the page, updated in place: open panels hold on to it. */
-  App.world = { stories: [], calendar: [], countries: {}, sources: [], leads: [], funds: {}, fx: null, scannedAt: null, mode: 'connecting', error: null };
+  App.world = { stories: [], calendar: [], countries: {}, sources: [], leads: [], funds: {}, fx: null, prices: {}, priceStatus: {}, locked: false, scannedAt: null, mode: 'connecting', error: null };
   L.state.world = App.world;
   var REFRESH_MINUTES = 5;
 
@@ -24,6 +24,7 @@
     var before = App.world.scannedAt;
     return global.NEWS.load(App.world).then(function (w) {
       L.bus.emit('news', w);
+      if (w.locked) { askPassword(); return; }
       if (announce) UIx.toast(w.error || (w.scannedAt === before ? 'No newer scan yet' : 'Showing the latest scan'), w.error ? 'warn' : 'i');
       if (w.scannedAt !== before) runAlerts();
     });
@@ -76,6 +77,24 @@
     L.bus.emit('view', view);
   }
   App.go = go;
+
+  /* ---------- the lock ---------- */
+  function askPassword() {
+    if (L.$('.lock')) return;
+    var input = el('input', { type: 'password', id: 'lock-pw', autocomplete: 'current-password', 'aria-describedby': 'lock-msg' });
+    var msg = el('p', { id: 'lock-msg', class: 'lock-msg', role: 'alert' }), btn = el('button', { class: 'btn primary', type: 'submit', text: 'Open' });
+    var box = el('form', { class: 'lock-b', onsubmit: function (e) {
+      e.preventDefault();
+      btn.disabled = true; msg.textContent = '';
+      fetch('/api/unlock', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: input.value }) }).then(function (r) {
+        if (r.ok) { box.parentNode.remove(); return refreshNews(); }
+        msg.textContent = r.status === 429 ? 'Too many tries. Wait a minute, then try again.' : r.status === 401 ? 'That is not the password.' : 'Could not check the password (' + r.status + '). Try again.';
+        input.select();
+      }).catch(function () { msg.textContent = 'No connection. Try again.'; }).then(function () { btn.disabled = false; });
+    } }, [el('h1', { text: 'Lumen is locked' }), el('label', { for: 'lock-pw', text: 'Password' }), input, btn, msg]);
+    document.body.appendChild(el('div', { class: 'lock' }, [box]));
+    input.focus();
+  }
 
   /* ---------- command execution ---------- */
   function execute(input) {
@@ -207,6 +226,22 @@
   }
 
   /* ---------- settings ---------- */
+  function priceSettings(w) {
+    var p = w.priceStatus || {}, off = !p.on || (p.error && p.error.code === 'key');
+    return el('div', { class: 'set-sec' }, [
+      el('h4', { text: 'Share prices' }),
+      el('p', { class: 'note', text: global.MARKET.note() }),
+      p.on && p.count ? el('p', { class: 'note', text: p.count + ' prices saved' + (p.updatedAt ? ', last updated ' + F.ago(p.updatedAt) + ' ago' : '') + (p.limit ? '. ' + Math.min(p.used || 0, p.limit) + ' of ' + p.limit.toLocaleString('en-US') + ' daily requests used.' : '.') +
+        (p.limit < 1000 ? ' The free plan covers live ideas and country funds. Single companies need a paid plan, unless an idea is about them.' : '') }) : null,
+      off && w.mode !== 'snapshot' ? el('ol', { class: 'steps' }, [
+        el('li', { text: 'Get a free key at eodhd.com. It needs no card.' }),
+        el('li', { text: 'In Netlify, open your project, then Project configuration, then Environment variables.' }),
+        el('li', { text: 'Add EODHD_KEY with the key, and LUMEN_PASSWORD with a password of at least 10 characters.' }),
+        el('li', { text: 'Deploy again. This page will ask for the password once on each device.' })
+      ]) : null,
+      off && w.mode !== 'snapshot' ? el('p', { class: 'note small', text: 'The password is needed because EODHD’s terms let you use its prices yourself but not show them to other people.' }) : null
+    ]);
+  }
   function showSettings() {
     var s = L.state.settings;
     var w = App.world, age = global.NEWS.ageMinutes(w);
@@ -215,8 +250,9 @@
         el('h4', { text: 'News scanner' }),
         el('p', { class: 'note', text: age === null ? (w.error || 'Connecting…')
           : 'Last scan ' + (age < 1 ? 'just now' : F.ago(w.scannedAt) + ' ago') + ', ' + w.sources.filter(function (x) { return x.ok; }).length + ' of ' + w.sources.length + ' feeds answered.' }),
-        el('p', { class: 'note', text: 'The server reads the feeds every 15 minutes, day and night, and keeps 30 days of stories. This page checks for a newer scan every ' + REFRESH_MINUTES + ' minutes. No keys are needed.' })
+        el('p', { class: 'note', text: 'The server reads the feeds every 15 minutes, day and night, and keeps 30 days of stories. This page checks for a newer scan every ' + REFRESH_MINUTES + ' minutes.' })
       ]),
+      priceSettings(w),
       el('div', { class: 'set-sec' }, [
         el('h4', { text: 'Account & risk' }),
         UIx.field('Account equity (USD)', UIx.number(s.account.equity, function (v) { L.setSetting('account.equity', v || 0); }, { min: 0 })),
@@ -243,7 +279,7 @@
       el('ul', {}, [
         el('li', { text: 'The news is real: headlines and links from established outlets, collected every 15 minutes. Always open the article before acting on a headline.' }),
         el('li', { text: 'Sorting is done by keyword rules, so a story can land under the wrong country or topic.' }),
-        el('li', { text: 'There are no live prices yet. The app never shows a made-up number in their place.' }),
+        el('li', { text: 'Share prices are closing prices from the last trading day, not live. Where there is no price, the app says so and never makes one up.' }),
         el('li', { text: 'Knock-on effects are what-if chains built from fixed assumptions, not forecasts.' })
       ])
     ], {

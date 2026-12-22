@@ -1,7 +1,7 @@
 /* Lumen Terminal — Desk: world map, news wire, and what is unusual today. */
 (function (global) {
   'use strict';
-  var L = global.Lumen, U = global.UNIVERSE, UIx = global.UI, N = global.NEWS, el = L.el, F = L.F, M = L.M;
+  var L = global.Lumen, U = global.UNIVERSE, UIx = global.UI, N = global.NEWS, MK = global.MARKET, el = L.el, F = L.F, M = L.M;
 
   var state = {
     hours: 72, focus: null, overlay: 'news', query: '', open: {}, openCountry: {},
@@ -613,11 +613,13 @@
   function watchPanel(world) {
     var wl = L.state.settings.watchlist;
     return UIx.panel('Watchlist', { icon: '👁', class: 'p-watch' }, [
-      wl.length ? UIx.table([{ t: 'Name' }, { t: 'Stories, 7 days', align: 'r' }], wl.map(function (t) {
+      wl.length ? UIx.table([{ t: 'Name' }, { t: 'Close', align: 'r' }, { t: 'Day', align: 'r' }, { t: 'Stories', align: 'r' }], wl.map(function (t) {
+        var q = MK.quote(t);
         return { _class: 'clk', _click: function () { var e = U.findEntity(t); state.query = e ? e.n.split(/[ (]/)[0] : t; global.APP.go('desk'); },
-          cells: [{ node: el('span', {}, [t + ' ', el('small', { class: 'dimt', text: (U.findEntity(t) || {}).n || '' })]) }, { t: String(mentions(world, t)), align: 'r' }] };
+          cells: [{ node: el('span', {}, [t + ' ', el('small', { class: 'dimt', text: (U.findEntity(t) || {}).n || '' })]) }, { t: q ? MK.money(q) : '—', align: 'r', title: q ? 'Closing price, ' + MK.day(q.date) : 'No price saved' },
+            { t: q ? MK.pct(q.day) : '—', align: 'r', class: q ? MK.tone(q.day) : '' }, { t: String(mentions(world, t)), align: 'r' }] };
       })) : UIx.empty('Watchlist empty', 'Type: watch NVDA'),
-      el('p', { class: 'note small', text: 'Prices are not connected yet, so none are shown.' })
+      el('p', { class: 'note small', text: MK.note() })
     ]);
   }
 

@@ -13,7 +13,11 @@
     return fetch(url, { signal: ctrl.signal }).then(function (r) {
       var json = /json/.test(r.headers.get('content-type') || '');
       if (!r.ok || !json) {
-        return (json ? r.json() : Promise.resolve({})).then(function (j) { throw new Error(j.error || 'The news scanner did not answer (' + r.status + ').'); });
+        return (json ? r.json() : Promise.resolve({})).then(function (j) {
+          var e = new Error(j.error || 'The news scanner did not answer (' + r.status + ').');
+          e.locked = !!j.locked;
+          throw e;
+        });
       }
       return r.json();
     }).finally(function () { clearTimeout(timer); });
@@ -27,6 +31,9 @@
     world.leads = data.leads || [];
     world.funds = data.funds || {};
     world.fx = data.fx || null;
+    world.prices = data.prices || {};
+    world.priceStatus = data.priceStatus || {};
+    world.locked = false;
     world.scannedAt = data.scannedAt;
     world.startedAt = data.startedAt;
     world.everyMinutes = data.everyMinutes;
@@ -49,6 +56,7 @@
     return get(API + '?days=' + loadedDays).then(function (d) { return apply(world, d, 'live'); })
       .catch(function (e) {
         world.mode = world.scannedAt ? 'live' : 'offline';
+        world.locked = !!e.locked;
         world.error = e.name === 'AbortError' ? 'The news scanner took too long to answer.' : e.message;
         return world;
       });

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findLeads, checkLead, leads } from '../scanner/leads.mjs';
-import { parseEcb, moveSince, fxSummary } from '../scanner/fx.mjs';
+import { findLeads, leads, moveSince, outcome, luck, logIdeas } from '../scanner/leads.mjs';
+import { parseEcb, series, fixTime, fxSummary } from '../scanner/fx.mjs';
+import { closeTime } from '../scanner/prices.mjs';
 import { classify } from '../scanner/classify.mjs';
 
 const HOUR = 36e5, DAY = 24 * HOUR, NOW = Date.UTC(2026, 5, 18, 18);       /* a Thursday */
@@ -54,9 +55,10 @@ function fxWith(last) {
 test('exchange rates: newest last, and a stronger yen reads as a rise', () => {
   const fx = fxWith(150);
   assert.equal(fx.dates.at(-1), '2026-06-18');
-  assert.ok(moveSince(fx, 'JPY', NOW - 10 * HOUR).change > 0.05);
-  assert.equal(moveSince(fx, 'JPY', NOW), null, 'nothing set since');
-  assert.equal(moveSince(fx, 'XXX', NOW - DAY), null);
+  const yen = { dates: fx.dates, v: series(fx, 'JPY'), time: fixTime };
+  assert.ok(moveSince(yen, NOW - 10 * HOUR).change > 0.05);
+  assert.equal(moveSince(yen, NOW), null, 'nothing set since');
+  assert.equal(series(fx, 'XXX'), null);
   assert.ok(fxSummary(fx).JPY.typical > 0);
   assert.throws(() => parseEcb('<html>sorry</html>'));
 });
@@ -82,12 +84,11 @@ test('nothing is called an opportunity while a check is unknown', () => {
   }
 });
 
-test('repeat coverage is one idea; old ideas drop off but are counted', () => {
+test('repeat coverage is one idea and old ideas drop off', () => {
   const H = 'Bank of Japan raises interest rates';
   const l = leads([story(H, { srcs: ['Alpha'] }), story(H + ' again', { srcs: ['Beta'], age: 9 * HOUR }), story(H, { age: 20 * DAY })], null, NOW);
   assert.equal(l.length, 1);
   assert.equal(l[0].outlets, 2);
-  assert.match(l[0].checks.find((c) => c.k === 'history').text, /^Not checked: 1 similar event saved/);
 });
 
 test('a new incident in an old war is not fresh, and one side’s claim is not proof', () => {
@@ -98,4 +99,58 @@ test('a new incident in an old war is not fresh, and one side’s claim is not p
   assert.match(l.checks.find((c) => c.k === 'fresh').text, /at least 5 days/);
   assert.equal(verdict('Iran Claims Two More Oil Tankers Hit Naval Mines in Hormuz').verdict, 'early');
   assert.deepEqual(find('Iran’s Military Has Seized the Country’s Oil Wealth to Fund a War Machine'), []);
+});
+
+/* ---------- with share prices ---------- */
+/* weekday closes ending on the day before NOW, wobbling 1% a day, then `step` on the last day */
+function shares(sym, t, step = 0, n = 200) {
+  const dates = []; let d = NOW - DAY;
+  while (dates.length < n) { const x = new Date(d); if (x.getUTCDay() % 6) dates.unshift(x.toISOString().slice(0, 10)); d -= DAY; }
+  const v = dates.map((_, i) => 100 + (i % 2)); v[n - 1] = v[n - 2] * (1 + step);
+  return { symbols: { [sym]: { t, dates, v, last: v.at(-1) } } };
+}
+const cut = (prices, log) => leads([story('Reserve Bank of Australia cuts cash rate', { age: 30 * HOUR })], null, NOW, { prices, log })[0];
+
+test('a share that already jumped is too late, one that fell disagrees, a quiet one passes', () => {
+  assert.equal(cut(shares('EWA.US', 'EWA', 0.05)).verdict, 'late');
+  assert.equal(cut(shares('EWA.US', 'EWA', -0.05)).verdict, 'against');
+  const q = cut(shares('EWA.US', 'EWA', 0.004));
+  assert.equal(q.verdict, 'check');
+  assert.equal(q.checks.find((c) => c.k === 'early').state, 'pass');
+  assert.ok(Math.abs(q.moves.find((m) => m.t === 'EWA').since.change - 0.004) < 1e-9);
+});
+
+test('missing prices are said to be missing', () => {
+  const early = (p) => cut(p).checks.find((c) => c.k === 'early');
+  assert.match(early(null).text, /not connected/);
+  assert.match(early({ symbols: {} }).text, /still being collected/);
+  assert.match(early({ symbols: { 'EWA.US': { missing: true } } }).text, /no price source/);
+});
+
+test('an opportunity needs a real track record', () => {
+  const p = shares('EWA.US', 'EWA', 0.004), s = p.symbols['EWA.US'];
+  p.symbols['ZZZ.US'] = { t: 'ZZZ', dates: s.dates, v: s.dates.map((_, i) => 100 * 1.004 ** i) };        /* always rising */
+  p.symbols['YYY.US'] = { t: 'YYY', dates: s.dates, v: s.dates.map((_, i) => 100 * 1.004 ** -i) };
+  const past = (t, k, i0 = 0) => Array.from({ length: k }, (_, i) => ({ event: 'rates_down', t, dir: 1, kind: 'fund', first: closeTime('EWA', s.dates[20 + (i0 + i) * 8]) - HOUR }));
+  assert.equal(cut(p, past('ZZZ', 7)).verdict, 'check', 'seven is not enough');
+  assert.equal(cut(p, past('ZZZ', 8)).verdict, 'opportunity');
+  const mixed = cut(p, [...past('ZZZ', 5), ...past('YYY', 4, 5)]);
+  assert.equal(mixed.verdict, 'weak');
+  assert.match(mixed.checks.find((c) => c.k === 'history').text, /5 of 9 .*luck/);
+});
+
+test('the track record never uses a price from before the news', () => {
+  const p = shares('EWA.US', 'EWA'), s = p.symbols['EWA.US'], day = s.dates[50];
+  s.v = s.v.map((_, i) => (i <= 50 ? 100 : 200));                                                     /* doubles overnight after the news */
+  assert.equal(outcome({ t: 'EWA', kind: 'fund', dir: 1, first: closeTime('EWA', day) + HOUR }, { prices: p }), 0, 'the jump was gone by the first price you could get');
+  assert.equal(outcome({ t: 'EWA', kind: 'fund', dir: 1, first: NOW - 400 * DAY }, { prices: p }), null, 'older than the prices held');
+  assert.equal(outcome({ t: 'EWA', kind: 'fund', dir: 1, first: NOW - 2 * DAY }, { prices: p }), null, 'not finished yet');
+});
+
+test('luck, and writing ideas down once', () => {
+  assert.ok(Math.abs(luck(8, 8) - 1 / 256) < 1e-12 && Math.abs(luck(4, 2) - 11 / 16) < 1e-12);
+  const l = leads([story('Reserve Bank of Australia cuts cash rate')], null, NOW), log = logIdeas([], l, NOW);
+  assert.deepEqual([log.length, log[0].t, log[0].dir], [1, 'EWA', 1]);
+  assert.equal(logIdeas(log, l, NOW).length, 1);
+  assert.equal(logIdeas([], leads([story('Reserve Bank of Australia cuts cash rate', { srcs: ['Alpha'] })], null, NOW), NOW).length, 0, 'unconfirmed ideas are not counted');
 });

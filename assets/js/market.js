@@ -1,7 +1,7 @@
 /* Lumen Terminal — prices.
-   There is no price feed yet, so the only prices in the app are ones the user imports from
-   TradingView. Everything else gets nothing back and has to say so; nothing here ever makes a
-   price up. `exposure` is a table of modelling assumptions used by link analysis, not data. */
+   Daily closing prices collected by the server, plus candles the user imports from TradingView.
+   Anything without a price gets nothing back and has to say so; nothing here ever makes one up.
+   `exposure` is a table of modelling assumptions used by link analysis, not data. */
 (function (global) {
   'use strict';
   var U = global.UNIVERSE;
@@ -36,11 +36,38 @@
     return ind ? ind.exp : {};
   }
 
+  /* ---------- closing prices ---------- */
+  function world() { return global.APP ? global.APP.world : null; }
+  function quote(t) { var w = world(); return (w && w.prices && w.prices[t]) || null; }
+  function money(q) { return q.cur + q.last.toLocaleString('en-US', { minimumFractionDigits: q.last < 1000 ? 2 : 0, maximumFractionDigits: q.last < 1 ? 4 : q.last < 1000 ? 2 : 0 }); }
+  function pct(x) { return x === null || x === undefined ? '—' : (x > 0.0005 ? '+' : x < -0.0005 ? '−' : '') + Math.abs(x * 100).toFixed(1) + '%'; }
+  function tone(x) { return x > 0.0005 ? 'up' : x < -0.0005 ? 'down' : ''; }
+  function day(d) { return new Date(d + 'T12:00:00Z').toLocaleDateString([], { day: 'numeric', month: 'short', timeZone: 'UTC' }); }
+  /* one sentence on where prices stand, for the foot of any panel that shows them */
+  function note() {
+    var w = world(), s = (w && w.priceStatus) || {};
+    if (w && w.mode === 'snapshot') return 'This shared copy leaves share prices out.';
+    if (s.error && s.error.code === 'key') return 'EODHD did not accept the price key. Settings shows how to fix it.';
+    if (s.on && s.count) return 'Closing prices from EODHD, updated once a day after each market closes. Not live.';
+    if (s.on) return 'The first prices arrive within about 15 minutes.';
+    if (s.why === 'nopassword' || s.why === 'shortpassword') return 'Share prices are off until this site has a password. Settings shows how.';
+    return 'Share prices are off. Settings shows how to turn them on.';
+  }
+  /* a year of closes for one chart, kept until the next scan brings newer ones */
+  var cache = {};
+  function series(t) {
+    var q = quote(t), key = t + (q ? q.date : '');
+    if (!q) return Promise.resolve(null);
+    return cache[key] || (cache[key] = fetch('/api/prices?t=' + encodeURIComponent(t)).then(function (r) { return r.ok ? r.json() : null; })
+      .catch(function () { delete cache[key]; return null; }));
+  }
+
   global.MARKET = {
+    quote: quote, money: money, pct: pct, tone: tone, day: day, note: note, series: series,
     bars: bars, exposure: exposure, setImported: setImported,
     clearImported: function () { imported = null; },
     imported: function () { return imported; },
-    /* daily closes for correlation work: two real series are needed, so null until a feed exists */
+    /* correlation needs days matched across markets that close hours apart; not built yet */
     closeSeries: function () { return null; }
   };
 })(window);

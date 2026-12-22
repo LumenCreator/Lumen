@@ -31,13 +31,13 @@ export function parseEcb(xml) {
 }
 
 /* What one unit is worth in US dollars each day; the dollar itself is shown in euros. */
-function series(fx, code) {
+export function series(fx, code) {
   const usd = fx.rates.USD;
   if (code === 'EUR') return usd.slice();
   if (code === 'USD') return usd.map((x) => (x ? 1 / x : null));
   return fx.rates[code] ? fx.rates[code].map((x, i) => (x && usd[i] ? usd[i] / x : null)) : null;
 }
-const fixTime = (d) => Date.parse(d + 'T00:00:00Z') + FIX_HOUR;
+export const fixTime = (d) => Date.parse(d + 'T00:00:00Z') + FIX_HOUR;
 
 export function fxSummary(fx) {
   const out = {};
@@ -52,14 +52,4 @@ export function fxSummary(fx) {
     };
   }
   return out;
-}
-
-/* Change from the last rate set before `since` to the newest one. null = none set since. */
-export function moveSince(fx, code, since) {
-  const s = series(fx, code), n = fx.dates.length - 1;
-  if (!s) return null;
-  let i = n;
-  while (i >= 0 && fixTime(fx.dates[i]) >= since) i--;
-  if (i < 0 || i === n || !s[i] || !s[n]) return null;
-  return { change: s[n] / s[i] - 1, days: n - i, from: fx.dates[i], to: fx.dates[n] };
 }

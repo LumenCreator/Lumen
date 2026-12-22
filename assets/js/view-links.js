@@ -122,7 +122,7 @@
 
   function statsPanel(r) {
     if (!r.stats) {
-      return UIx.panel('Statistics', { icon: '📈' }, [UIx.empty('Needs real prices', 'Whether these two move together can only be measured from real price history, which is not connected yet.')]);
+      return UIx.panel('Statistics', { icon: '📈' }, [UIx.empty('Not measured yet', 'Whether these two really move together has to be measured from their prices, and that comparison is not built.')]);
     }
     var s = r.stats;
     return UIx.panel('Statistics — ' + r.days + ' day window', { icon: '📈', class: 'p-lstats' }, [

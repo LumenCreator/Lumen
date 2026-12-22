@@ -3,9 +3,10 @@
  * A story becomes an idea only when its headline says a specific kind of thing happened, one
  * that is known to push a particular price in a particular direction. Everything else is just
  * news. Then every idea has to pass the same six checks. Any check that cannot be made yet is
- * reported as "not checked", never as passed, so today nothing can reach "opportunity" on share
- * prices: that needs a price feed. */
-import { CURRENCY, moveSince, fxSummary } from './fx.mjs';
+ * reported as "not checked", never as passed, so nothing reaches "opportunity" without a price
+ * and a track record behind it. */
+import { CURRENCY, series, fixTime } from './fx.mjs';
+import { history, priceSymbol, closeTime } from './prices.mjs';
 import { SOURCES } from './sources.mjs';
 import { findCompanies, findCountries } from './classify.mjs';
 
@@ -175,8 +176,62 @@ export function findLeads(stories, now) {
   return out;
 }
 
+/* ---------- prices ---------- */
+/* One shape for both kinds of price: a currency's daily rate, or a share's daily close. */
+function priceOf(m, src) {
+  if (m.kind === 'currency') {
+    const v = src.fx && series(src.fx, m.code);
+    return v && !v.some((x) => x === null) ? { dates: src.fx.dates, v, time: fixTime } : null;
+  }
+  const h = history(src.prices, m.t);
+  return h && { ...h, time: (d) => closeTime(m.t, d) };
+}
+/* Change from the last price set before the news to the newest one. null = none set since. */
+export function moveSince(p, since) {
+  const n = p.v.length - 1;
+  let i = n;
+  while (i >= 0 && p.time(p.dates[i]) > since) i--;
+  if (i < 0 || i === n) return null;
+  const typical = p.v.slice(1).reduce((a, x, k) => a + Math.abs(x / p.v[k] - 1), 0) / n;
+  return { change: p.v[n] / p.v[i] - 1, days: n - i, to: p.dates[n], typical };
+}
+
+/* ---------- track record ---------- */
+/* What someone acting on the news could have had: in at the first price set after it, out five
+   trading days later. It pays off only if it beats a rough cost of trading. */
+const HOLD = 5, COST = 0.003;
+export function outcome(e, src) {
+  const p = priceOf(e, src);
+  if (!p) return null;
+  const i = p.dates.findIndex((d) => p.time(d) > e.first);
+  /* i = 0 means the news is older than the prices we hold */
+  return i < 1 || i + HOLD >= p.v.length ? null : (p.v[i + HOLD] / p.v[i] - 1) * e.dir;
+}
+export function records(log, src) {
+  const out = {};
+  for (const e of log) { const r = outcome(e, src); if (r !== null) (out[e.event] ||= []).push(r); }
+  return Object.fromEntries(Object.entries(out).map(([k, rs]) => [k, { n: rs.length, wins: rs.filter((x) => x > COST).length, mean: rs.reduce((a, b) => a + b, 0) / rs.length }]));
+}
+/* the chance of doing at least this well by flipping a coin */
+export function luck(n, wins) {
+  let p = 0, c = 1;
+  for (let k = 0; k <= n; k++) { if (k >= wins) p += c; c = c * (n - k) / (k + 1); }
+  return p / 2 ** n;
+}
+/* Stories are deleted after 30 days, so ideas that held up are written down separately. */
+export function logIdeas(log, found, now) {
+  for (const l of found) {
+    if (l.checks.some((c) => c.state === 'fail' && ['happened', 'confirmed', 'fresh'].includes(c.k))) continue;
+    if (log.some((e) => e.event === l.event && e.c === l.c && e.subject === l.subject && Math.abs(e.first - l.first) < 2 * WINDOW)) continue;
+    const m = mainMove(l);
+    log.push({ event: l.event, c: l.c, subject: l.subject, first: l.first, t: m.t, code: m.code, kind: m.kind, dir: m.dir });
+  }
+  return log.filter((e) => now - e.first < 360 * DAY).slice(-2000);
+}
+const mainMove = (l) => l.moves.find((m) => m.dir > 0) || l.moves[0];
+
 /* ---------- check ---------- */
-export function checkLead(l, fx, now, similar, all = []) {
+export function checkLead(l, now, { fx = null, prices = null, record = null, all = [] } = {}) {
   const first = Math.min(...l.stories.map((s) => s.t)), last = Math.max(...l.stories.map((s) => s.updated));
   const happened = l.stories.filter((s) => !MAYBE.test(s.h));
   const by = outlets(happened.length ? happened : l.stories), official = by.some((o) => OFFICIAL.has(o));
@@ -192,38 +247,46 @@ export function checkLead(l, fx, now, similar, all = []) {
   const up = l.moves.filter((m) => m.dir > 0);
   add('buyable', up.length ? 'pass' : 'fail', up.length ? 'There is something you could buy' : 'This points to prices falling, so there is nothing here to buy');
 
-  /* Has it already moved? Only currencies can be measured so far. */
-  const c = l.moves.find((m) => m.kind === 'currency'), code = c && c.code;
-  const mv = fx && code ? moveSince(fx, code, first) : null, sum = mv && fxSummary(fx)[code];
-  let currency = null;
-  if (mv && sum) {
-    const with_ = mv.change * c.dir, late = with_ > 2 * sum.typical * Math.sqrt(mv.days);
-    currency = { code, change: mv.change, days: mv.days, to: mv.to, late };
-  }
-  const main = up[0] || l.moves[0];
-  if (main.kind === 'currency' && currency) {
-    add('early', currency.late ? 'fail' : 'pass', (currency.change >= 0 ? 'It is up ' : 'It is down ') + pct(currency.change) + ' since the news' + (currency.late ? ', a bigger move than usual, so it may be over' : ', no more than a normal wobble'));
+  /* Has it already moved? */
+  const src = { fx, prices }, main = mainMove(l);
+  const moves = l.moves.map((m) => { const p = priceOf(m, src), mv = p && moveSince(p, first); return mv ? { ...m, since: { change: mv.change, days: mv.days, to: mv.to } } : m; });
+  const p = priceOf(main, src), mv = p && moveSince(p, first);
+  let gone = 0;                                    /* 1 already moved our way, -1 went against */
+  if (mv) {
+    const big = 2 * mv.typical * Math.sqrt(mv.days), way = mv.change * main.dir;
+    gone = way > big ? 1 : way < -big ? -1 : 0;
+    add('early', gone ? 'fail' : 'pass', (mv.change >= 0 ? 'It is up ' : 'It is down ') + pct(mv.change) + ' since the news' +
+      (gone > 0 ? ', a bigger move than usual, so it may be over' : gone < 0 ? ', the opposite of what this idea expects' : ', no more than a normal wobble'));
   } else {
-    add('early', 'unknown', main.kind === 'currency' ? 'No new exchange rate has been set since the news' : 'Not checked: share prices are not connected, so I can’t tell if it has already moved');
+    add('early', 'unknown', main.kind === 'currency' ? 'Not checked yet: no new exchange rate has been set since the news'
+      : p ? 'Not checked yet: its market has not closed since the news'
+      : !prices ? 'Not checked: share prices are not connected, so I can’t tell if it has already moved'
+      : priceSymbol(main.t) && !(prices.symbols[priceSymbol(main.t)] || {}).missing ? 'Not checked yet: its price is still being collected' : 'Not checked: there is no price source for this one');
   }
-  add('history', 'unknown', 'Not checked: ' + (similar ? similar + ' similar event' + (similar === 1 ? '' : 's') : 'no similar events') + ' saved so far, and it takes at least ' + SIMILAR_NEEDED + ' with prices to judge');
+  const n = record ? record.n : 0;
+  if (n < SIMILAR_NEEDED) add('history', 'unknown', 'Not checked: it takes ' + SIMILAR_NEEDED + ' similar events to judge, and ' + (n || 'none') + (n === 1 ? ' has' : ' have') + ' played out so far');
+  else {
+    const good = luck(n, record.wins) < 0.1 && record.mean > 0;
+    add('history', good ? 'pass' : 'fail', (good ? '' : 'Only ') + record.wins + ' of ' + n + ' similar events paid off within a week' + (good ? '' : ', which could easily be luck'));
+  }
 
   const st = Object.fromEntries(checks.map((x) => [x.k, x.state]));
-  const verdict = st.fresh === 'fail' || st.early === 'fail' ? 'late'
+  const verdict = gone < 0 && st.fresh === 'pass' ? 'against'
+    : st.fresh === 'fail' || st.early === 'fail' ? 'late'
     : st.happened === 'fail' || st.confirmed === 'fail' ? 'early'
     : st.buyable === 'fail' ? 'risk'
+    : st.history === 'fail' ? 'weak'
     : checks.every((x) => x.state === 'pass') ? 'opportunity' : 'check';
   return {
     id: l.key + ':' + new Date(first).toISOString().slice(0, 10), event: l.event, n: l.n, c: l.c, subject: l.subject, why: l.why, wrong: l.wrong,
-    first, last, outlets: by.length, verdict, checks, moves: l.moves, currency, stories: l.stories.sort((a, b) => b.imp - a.imp || b.t - a.t).slice(0, 8).map((s) => s.id)
+    first, last, outlets: by.length, verdict, checks, moves, stories: l.stories.sort((a, b) => b.imp - a.imp || b.t - a.t).slice(0, 8).map((s) => s.id)
   };
 }
 
-const ORDER = { opportunity: 0, check: 1, risk: 2, early: 3, late: 4 };
-export function leads(stories, fx, now) {
-  const all = findLeads(stories, now), count = {};
-  for (const l of all) if (now - Math.max(...l.stories.map((s) => s.updated)) > WINDOW) count[l.event] = (count[l.event] || 0) + 1;
-  return all.filter((l) => now - Math.max(...l.stories.map((s) => s.updated)) <= WINDOW)
-    .map((l) => checkLead(l, fx, now, count[l.event] || 0, stories))
+const ORDER = { opportunity: 0, check: 1, risk: 2, early: 3, weak: 4, against: 5, late: 6 };
+export function leads(stories, fx, now, { prices = null, log = [] } = {}) {
+  const rec = records(log, { fx, prices });
+  return findLeads(stories, now).filter((l) => now - Math.max(...l.stories.map((s) => s.updated)) <= WINDOW)
+    .map((l) => checkLead(l, now, { fx, prices, record: rec[l.event], all: stories }))
     .sort((a, b) => ORDER[a.verdict] - ORDER[b.verdict] || b.outlets - a.outlets || b.last - a.last);
 }

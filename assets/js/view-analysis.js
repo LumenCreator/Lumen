@@ -81,7 +81,7 @@
     var g = TABS.filter(function (t) { return t.v === st.tab; })[0].g, im = MK.imported();
     if (g !== 'alerts' && !im) {
       bodyEl.appendChild(UIx.panel(st.sym ? 'No prices for ' + st.sym + ' yet' : 'No prices loaded', { icon: '📄' }, [
-        el('p', { class: 'note', text: 'Live prices are not connected yet, so this page needs a real price history from you:' }),
+        el('p', { class: 'note', text: 'The closing prices Lumen collects are too coarse for these tests, which need full candles. Bring your own:' }),
         el('ol', { class: 'steps' }, [
           el('li', { text: 'Open the chart' + (st.sym ? ' for ' + st.sym : '') + ' on TradingView and pick a timeframe.' }),
           el('li', { text: 'Open the menu next to the layout name and choose “Export chart data”. It may need a paid TradingView plan.' }),

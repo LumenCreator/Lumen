@@ -1,8 +1,7 @@
 /* Netlify storage. A scan only saves if nobody else saved since it read, so two scans that
  * overlap cannot wipe out each other's stories. */
 import { getStore } from '@netlify/blobs';
-const KEY = 'state';
-export function blobStore() {
+export function blobStore(KEY = 'state') {
   const store = getStore({ name: 'news', consistency: 'strong' });
   return {
     async read() {

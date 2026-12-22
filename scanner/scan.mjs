@@ -4,7 +4,9 @@
 import { createHash } from 'node:crypto';
 import { SOURCES } from './sources.mjs';
 import { FX_URL, parseEcb, fxSummary, CURRENCY } from './fx.mjs';
-import { leads, FUNDS } from './leads.mjs';
+import { leads, logIdeas, FUNDS } from './leads.mjs';
+import { refreshPrices, wanted, quotes } from './prices.mjs';
+import { COMPANIES } from './gazetteer.mjs';
 import { classify, findCountries, RISING, FALLING } from './classify.mjs';
 
 const HOUR = 3600e3, DAY = 24 * HOUR;
@@ -225,20 +227,35 @@ export async function runScan(store, opts = {}) {
   state.stories = state.stories.filter((s) => s.t > now - KEEP_DAYS * DAY).sort((a, b) => b.t - a.t).slice(0, MAX_STORIES);
   state.scannedAt = now;
   state.fx = fx;
+  state.ideas = logIdeas(state.ideas || [], leads(state.stories, fx, now), now);
   state.added = added;
   state.sources = results.map(({ r }) => { const { source, ...rest } = r; rest.kept = source.kept; return rest; });
   const saved = await store.write(state, etag);
   return { saved, added, total: state.stories.length, ok: state.sources.filter((x) => x.ok).length, of: state.sources.length, failed: state.sources.filter((x) => !x.ok).map((x) => x.id + ': ' + x.error) };
 }
 
-/* What the page asks for. */
-export function view(state, days, now = Date.now()) {
+/* Closing prices, kept apart from the news so neither scan can undo the other. */
+export async function scanPrices(newsStore, priceStore, opts) {
+  const now = opts.now || Date.now(), { data: news } = await newsStore.read(), { data, etag } = await priceStore.read();
+  if (!news) return { asked: 0, got: 0, error: null };
+  const want = wanted(leads(news.stories, news.fx, now, { prices: data }), news.ideas || [], FUNDS,
+    countryActivity(news.stories, news.startedAt, now), Object.keys(COMPANIES), now);
+  const { state, asked, got } = await refreshPrices(data, want, { ...opts, now });
+  if (asked || state.error || !data) await priceStore.write(state, etag);
+  return { asked, got, error: state.error };
+}
+
+/* What the page asks for. `prices` is null unless whoever is asking may see them. */
+export function view(state, days, now = Date.now(), { prices = null, why = 'nokey', locked = false } = {}) {
   if (!state) return null;
+  const q = prices ? quotes(prices) : {};
   return {
     startedAt: state.startedAt, scannedAt: state.scannedAt, everyMinutes: SCAN_MINUTES,
     baselineDays: BASELINE_DAYS, days, sources: state.sources,
     countries: countryActivity(state.stories, state.startedAt, now),
-    leads: leads(state.stories, state.fx, now), funds: FUNDS,
+    leads: leads(state.stories, state.fx, now, { prices, log: state.ideas || [] }), funds: FUNDS,
+    prices: q, locked,
+    priceStatus: prices ? { on: true, count: Object.keys(q).length, updatedAt: prices.updatedAt || null, limit: prices.limit, used: prices.used, error: prices.error || null } : { on: !why, why: why || null, count: 0 },
     fx: state.fx ? { date: state.fx.dates.at(-1), dates: state.fx.dates, byCountry: CURRENCY, currencies: fxSummary(state.fx) } : null,
     stories: state.stories.filter((s) => s.t > now - days * DAY).map(({ base, seen, ...s }) => s)
   };

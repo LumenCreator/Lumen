@@ -5,7 +5,7 @@
 export const NOT_A_COUNTRY = [
   'Latin American?s?', 'South American?s?', 'North American?s?', 'Central American?s?', 'South China Sea', 'East China Sea',
   'South China Morning Post', 'New Mexico', 'New England', 'Indian Ocean', 'American Indians?', 'Native Americans?', 'Bank of America',
-  'American Airlines', 'American Express', 'British Columbia', 'British Airways', 'Air France', 'Deutsche Bank',
+  'American Airlines', 'Anglo American', 'Pan American', 'American Express', 'British Columbia', 'British Airways', 'Air France', 'Deutsche Bank',
   'Panama hats?', 'Jersey City', 'Persian Gulf', 'French fries', 'Swiss cheese', 'Paris [Aa]greement', 'Mongolian hotpot', 'London, Ontario', 'Nikkei (?:poll|survey|Asia)'
 ];
 
@@ -45,12 +45,12 @@ export const COUNTRIES = {
 export const COMPANIES = {
   XOM: 'Exxon(?:Mobil| Mobil)?', CVX: 'Chevron', SHEL: 'Shell(?= (?:plc|says|to|sells|buys|profit|and|CEO|Plc|Oil))|Royal Dutch Shell', TTE: 'TotalEnergies', '2222.SR': '(?:Saudi )?Aramco', PBR: 'Petrobras', COP: 'ConocoPhillips', SLB: 'SLB|Schlumberger', BP: 'BP',
   LMT: 'Lockheed(?: Martin)?', RTX: 'RTX|Raytheon', NOC: 'Northrop(?: Grumman)?', GD: 'General Dynamics', 'BA.L': 'BAE Systems', 'RHM.DE': 'Rheinmetall', 'HO.PA': 'Thales', ESLT: 'Elbit(?: Systems)?', BA: 'Boeing', 'AIR.PA': 'Airbus',
-  NVDA: 'Nvidia|NVIDIA', TSM: 'TSMC|Taiwan Semiconductor', ASML: 'ASML', AVGO: 'Broadcom', AMD: 'AMD', '005930.KS': 'Samsung(?: Electronics)?', '000660.KS': 'SK [Hh]ynix', INTC: 'Intel(?= (?:Corp|says|to|shares|CEO|and|chip|stock|cuts))', MU: 'Micron',
+  NVDA: 'Nvidia|NVIDIA', TSM: 'TSMC|Taiwan Semiconductor', ASML: 'ASML', AVGO: 'Broadcom', AMD: 'AMD', '005930.KS': 'Samsung(?: Electronics)?(?! (?:C&T|SDI|SDS|Biologics|Life|Heavy|Fire|Securities|Engineering))', '000660.KS': 'SK [Hh]ynix', INTC: 'Intel(?= (?:Corp|says|to|shares|CEO|and|chip|stock|cuts))', MU: 'Micron',
   MSFT: 'Microsoft', AAPL: 'Apple(?![ -](?:pie|juice|orchard|growers?|farm))', GOOGL: 'Google|Alphabet', AMZN: 'Amazon(?! (?:rainforest|basin|river|River|forest|jungle|deforestation|region))', META: 'Meta(?= (?:to|says|and|AI|Platforms|shares|CEO|is|has|will|faces|sued))|Facebook|Instagram', SAP: 'SAP', '9988.HK': 'Alibaba', INFY: 'Infosys', '0700.HK': 'Tencent', '9984.T': 'SoftBank', ORCL: 'Oracle',
   JPM: 'JPMorgan(?: Chase)?|JP ?Morgan', BAC: 'Bank of America', GS: 'Goldman(?: Sachs)?', 'HSBA.L': 'HSBC', 'BNP.PA': 'BNP(?: Paribas)?', 'UBSG.SW': 'UBS', '8306.T': 'MUFG|Mitsubishi UFJ', 'BRK.B': 'Berkshire Hathaway', 'DBK.DE': 'Deutsche Bank',
   TSLA: 'Tesla', TM: 'Toyota(?! (?:Tsusho|Industries|Boshoku))', '1211.HK': 'BYD', 'VOW3.DE': 'Volkswagen|VW', 'MBG.DE': 'Mercedes(?:-Benz)?', GM: 'General Motors|GM', F: 'Ford(?= (?:Motor|says|to|recalls|shares|CEO|and|cuts|will))', STLA: 'Stellantis', '005380.KS': 'Hyundai(?: Motor)?', '7201.T': 'Nissan', '7267.T': 'Honda',
   '300750.SZ': 'CATL', ALB: 'Albemarle', ENPH: 'Enphase', FSLR: 'First Solar', 'VWS.CO': 'Vestas', NEE: 'NextEra',
-  BHP: 'BHP', RIO: 'Rio Tinto', VALE: 'Vale(?= (?:SA|S\\.A\\.|says|to|dam|and|mine))', FCX: 'Freeport(?:-McMoRan)', 'GLEN.L': 'Glencore', NEM: 'Newmont', AA: 'Alcoa', MP: 'MP Materials', 'FMG.AX': 'Fortescue',
+  BHP: 'BHP', 'AAL.L': 'Anglo American', RIO: 'Rio Tinto', VALE: 'Vale(?= (?:SA|S\\.A\\.|says|to|dam|and|mine))', FCX: 'Freeport(?:-McMoRan)', 'GLEN.L': 'Glencore', NEM: 'Newmont', AA: 'Alcoa', MP: 'MP Materials', 'FMG.AX': 'Fortescue',
   'MAERSK-B.CO': 'Maersk', ZIM: 'ZIM', UPS: 'UPS', FDX: 'FedEx',
   LLY: 'Eli Lilly', 'NOVO-B.CO': 'Novo Nordisk', JNJ: 'Johnson & Johnson|J&J', UNH: 'UnitedHealth', AZN: 'AstraZeneca', PFE: 'Pfizer', 'ROG.SW': 'Roche', 'CSL.AX': 'CSL',
   ADM: 'Archer[- ]Daniels', NTR: 'Nutrien', DE: 'John Deere|Deere', 'NESN.SW': 'Nestl[eé]',

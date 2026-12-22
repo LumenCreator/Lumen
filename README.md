@@ -32,11 +32,12 @@ Opening `index.html` directly shows no news, because there is no scanner behind 
 | | |
 |---|---|
 | **Desk** | Country folders, map, industries in the news, feed health. Press Enter in the search box to search 30 days of saved stories plus GDELT's public three-month archive when it answers. |
+| **Country pages** | Each page opens with one answer: is there anything here worth acting on? Ideas found in the news go through six checks, and the ones that fail stay visible with the reason. Includes 90 days of the currency where the European Central Bank publishes it. |
 | **Unusual countries** | After four days of scans, each country is compared with its own normal day, and the unusually busy ones move to the top. |
 | **Analysis** | Behaviour, gap and strategy tests on a price history you export from TradingView. |
 | **Money Flows** | Who collects each household bill, and which companies are involved after a disaster. Reference lists, not live data. |
 
-Not built yet: live prices, a check for opportunities on each country page, AI reading of
+Not built yet: share prices, AI reading of
 stories, phone alerts.
 
 ## Limits worth knowing
@@ -46,6 +47,12 @@ stories, phone alerts.
 - **It covers what these feeds publish.** Countries without a local feed appear only when an
   international outlet writes about them. All sources are in English.
 - **15 minutes is slow for markets.** Prices react to big headlines in seconds.
+- **No idea can be called an opportunity yet.** Two of the six checks need share prices: has it
+  already moved, and did similar news pay off before? Until prices are connected they show as
+  “not checked”, and the best an idea can reach is “check the price”.
+- **Ideas come from a dozen fixed patterns** in `scanner/leads.mjs`, such as a rate cut, a new
+  tariff or a mine closing. News that fits none of them is never flagged.
+- **Exchange rates are daily**, not live.
 - **Knock-on effects are assumptions.** The percentages are written into `assets/js/cascade.js`;
   they are not measured or forecast.
 - **Company lists are kept by hand** and go out of date when companies are taken over.
@@ -56,6 +63,8 @@ stories, phone alerts.
     scanner/sources.mjs     the feeds, and the rules for adding one
     scanner/gazetteer.mjs   country and company names
     scanner/classify.mjs    what a headline is about, and whether it belongs
+    scanner/leads.mjs       which stories are ideas, and the six checks
+    scanner/fx.mjs          daily exchange rates
     scanner/scan.mjs        fetch, merge repeats, save, compare with normal
     scanner/*-store.mjs     storage: Netlify Blobs online, a file locally
     netlify/functions/      scan-news (every 15 minutes), news (GET /api/news)

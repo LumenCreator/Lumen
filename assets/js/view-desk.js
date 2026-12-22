@@ -148,14 +148,18 @@
       el('span', { class: 'cgrp-t', text: F.ago(g.last) })
     ]);
     var body = el('div', { class: 'cgrp-b' });
+    var hasIdea = !g.archive && meta && global.COUNTRY.leadsFor(world, g.iso).some(function (l) { return l.c === g.iso && global.COUNTRY.live(l); });
+    if (hasIdea) head.insertBefore(el('span', { class: 'cgrp-up idea-tag', text: 'idea' }), head.querySelector('.cgrp-c'));
+    function fill() {
+      if (meta && !g.archive) body.appendChild(el('button', { class: 'cgrp-go', text: 'Open the ' + name + ' page →', onclick: function () { global.APP.go('country', { c: g.iso }); } }));
+      g.items.forEach(function (item) { body.appendChild(storyRow(item, world)); });
+    }
 
     head.addEventListener('click', function () {
       var nowOpen = !state.openCountry[key];
       state.openCountry[key] = nowOpen;
       wrap.classList.toggle('open', nowOpen);
-      if (nowOpen && !body.childNodes.length) {
-        g.items.forEach(function (item) { body.appendChild(storyRow(item, world)); });
-      }
+      if (nowOpen && !body.childNodes.length) fill();
       if (nowOpen && meta) {
         state.focus = g.iso;
         if (map) map.highlight([g.iso]);
@@ -163,7 +167,7 @@
         if (fp && fp._render) fp._render();
       }
     });
-    if (open) g.items.forEach(function (item) { body.appendChild(storyRow(item, world)); });
+    if (open) fill();
 
     wrap.appendChild(head);
     wrap.appendChild(body);
@@ -453,6 +457,7 @@
   }
 
   function setFocus(iso, world) {
+    if (!L.$('.desk')) { global.APP.go('country', { c: iso }); return; }
     var same = state.focus === iso;
     state.focus = same ? null : iso;
     /* opening a country on the map opens the same country's group in the wire */
@@ -495,89 +500,48 @@
   /* ---------- focus / country panel ---------- */
   function focusPanel(world) {
     var host = el('div', { class: 'focus-b' });
-    var p = UIx.panel('Focus', { icon: '🎯', class: 'p-focus' }, [host]);
+    var p = UIx.panel('Ideas to check', { icon: '🔎', class: 'p-focus' }, [host]);
     p._render = function () {
       L.clear(host);
       var title = p.querySelector('.pnl-t span:nth-child(2)');
       if (!state.focus) {
-        if (title) title.textContent = 'Focus — global';
+        if (title) title.textContent = 'Ideas to check, all countries';
         host.appendChild(globalBrief(world));
         return;
       }
       var meta = U.COUNTRIES[state.focus];
-      if (title) title.textContent = 'Focus — ' + (meta ? meta.n : state.focus);
+      if (title) title.textContent = (meta ? meta.n : state.focus);
       host.appendChild(countryBrief(state.focus, world));
     };
     p._render();
     return p;
   }
 
-  function globalBrief(world) {
-    var items = filtered(world);
-    var byCountry = {}, bySector = {};
-    items.forEach(function (s) {
-      (s.countries || []).forEach(function (c) { byCountry[c] = (byCountry[c] || 0) + s.imp; });
-      (s.sectors || []).forEach(function (x) { bySector[x] = (bySector[x] || 0) + s.imp; });
-    });
-    var topC = Object.keys(byCountry).map(function (k) { return { k: k, v: byCountry[k] }; }).sort(function (a, b) { return b.v - a.v; }).slice(0, 8);
-    var topS = Object.keys(bySector).map(function (k) { return { k: k, v: bySector[k] }; }).sort(function (a, b) { return b.v - a.v; }).slice(0, 8);
-    var wrap = el('div', { class: 'brief2' });
-    wrap.appendChild(el('div', {}, [
-      el('h4', { text: 'Where the pressure is' }),
-      UIx.canvasBox('', Math.max(60, topC.length * 20 + 8), function (cv) {
-        global.CHART.hbars(cv, topC.map(function (c) { return { k: (U.COUNTRIES[c.k] || {}).n || c.k, v: c.v, color: global.CHART.theme().warn }; }), { labelW: 110, neutral: true, fmt: function (v) { return v.toFixed(0); } });
-      })
-    ]));
-    wrap.appendChild(el('div', {}, [
-      el('h4', { text: 'Sectors in the flow' }),
-      UIx.canvasBox('', Math.max(60, topS.length * 20 + 8), function (cv) {
-        global.CHART.hbars(cv, topS.map(function (s) {
-          var ind = U.findIndustry(s.k);
-          return { k: ind ? ind.n.split(' —')[0] : s.k, v: s.v, color: ind ? ind.color : null };
-        }), { labelW: 110, neutral: true, fmt: function (v) { return v.toFixed(0); } });
-      })
-    ]));
-    return wrap;
-  }
-
+  /* The short version. The country's own page has the checks, the currency and all its news. */
   function countryBrief(iso, world) {
-    var meta = U.COUNTRIES[iso];
-    var wrap = el('div', { class: 'brief' });
-    if (!meta) { wrap.appendChild(UIx.empty('No profile for ' + iso)); return wrap; }
-    var stories = world.stories.filter(function (s) { return (s.countries || []).indexOf(iso) >= 0; });
-    var recent = stories.filter(function (s) { return s.t > L.clock() - state.hours * 3600e3; }), act = world.countries[iso] || {};
-    var leaders = U.allLeaders().filter(function (l) { return l.c === iso; });
-    var chokes = U.CHOKEPOINTS.filter(function (cp) { return cp.at.indexOf(iso) >= 0; });
-
-    wrap.appendChild(el('div', { class: 'grid4' }, [
-      UIx.stat('Last 24 hours', String(act.n24 || 0), { sub: 'stories' }),
-      UIx.stat('A normal day', act.avg === undefined ? 'learning' : String(act.avg), { sub: act.avg === undefined ? 'needs ' + (world.baselineDays + 1) + ' days of scans' : 'stories' }),
-      UIx.stat('Compared with usual', act.ratio === undefined ? '—' : act.ratio.toFixed(1) + '×', { tone: act.unusual ? 'warn' : 'n' }),
-      UIx.stat('Main share index', meta.idx || '—')
-    ]));
-    if ((meta.ex || []).length) wrap.appendChild(el('div', { class: 'kv' }, [
-      el('b', { text: 'Exports / leverage:' }),
-      el('span', { text: (meta.ex || []).join(', ') || '—' })
-    ]));
-    if (chokes.length) {
-      wrap.appendChild(el('div', { class: 'kv' }, [
-        el('b', { text: 'Chokepoints:' }),
-        el('span', { text: chokes.map(function (c) { return c.n; }).join(', ') })
-      ]));
-    }
-    if (leaders.length) {
-      wrap.appendChild(el('h4', { text: 'Major listed companies' }));
-      wrap.appendChild(UIx.table([{ t: 'Ticker' }, { t: 'Company' }, { t: 'Industry' }, { t: 'Stories, 7 days', align: 'r' }],
-        leaders.map(function (l) {
-          return [l.t, l.n, l.sectorName.split(' —')[0], { t: String(mentions(world, l.t)), align: 'r' }];
-        })));
-    }
-    wrap.appendChild(el('h4', { text: 'Latest' }));
-    var list = el('div', { class: 'wire compact' });
-    recent.slice(0, 6).forEach(function (s) { list.appendChild(storyRow(s, world)); });
-    if (!recent.length) list.appendChild(UIx.empty('Nothing in this window'));
-    wrap.appendChild(list);
-    return wrap;
+    var C = global.COUNTRY, a = C.answer(world, iso), ls = C.leadsFor(world, iso);
+    return el('div', { class: 'brief' }, [
+      el('div', { class: 'cty-ans small t-' + a.tone }, [
+        el('div', {}, [el('h2', { text: a.h }), a.p ? el('p', { text: a.p }) : null]),
+        el('button', { class: 'btn primary', text: 'Open the ' + C.name(iso) + ' page', onclick: function () { global.APP.go('country', { c: iso }); } })
+      ]),
+      ls.length ? leadTable(ls, false) : null
+    ]);
+  }
+  function leadTable(ls, showCountry) {
+    var C = global.COUNTRY;
+    return UIx.table((showCountry ? [{ t: 'Country' }] : []).concat([{ t: 'Idea' }, { t: '', align: 'r' }]), ls.map(function (l) {
+      return { _class: 'clk', _click: function () { global.APP.go('country', { c: l.c }); }, cells: (showCountry ? [C.name(l.c)] : []).concat([C.title(l), { node: C.badge(l), align: 'r' }]) };
+    }));
+  }
+  /* No country picked: the ideas from every country, best first. */
+  function globalBrief(world) {
+    var C = global.COUNTRY, good = world.leads.filter(function (l) { return C.live(l) || l.verdict === 'risk'; }), rest = world.leads.filter(function (l) { return good.indexOf(l) < 0; });
+    if (!world.scannedAt) return UIx.empty(world.error ? 'No news to judge' : 'Connecting…');
+    return el('div', { class: 'p-leads' }, [
+      good.length ? leadTable(good, true) : UIx.empty('Nothing worth acting on right now', rest.length ? 'Every idea in the news failed at least one check.' : 'None of the news is the kind that usually moves a price.'),
+      rest.length ? el('details', { open: state.ruledOut ? 'open' : null, ontoggle: function (e) { state.ruledOut = e.target.open; } }, [el('summary', { text: rest.length + ' ruled out, and why' }), leadTable(rest, true)]) : null
+    ]);
   }
 
   /* ---------- sector modal ---------- */
@@ -611,7 +575,7 @@
     var host = el('div', { class: 'rail' });
     host._render = function () {
       L.clear(host);
-      [busyPanel, industryPanel, watchPanel, feedsPanel].forEach(function (f) { host.appendChild(f(world)); });
+      [busyPanel, industryPanel, watchPanel, feedsPanel].forEach(function (f) { var p = f(world); if (p) host.appendChild(p); });
     };
     host._render();
     return host;
@@ -670,5 +634,6 @@
     ]);
   }
 
+  global.DESK = { storyRow: storyRow };
   UIx.register('desk', { mount: mount });
 })(window);

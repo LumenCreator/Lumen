@@ -3,6 +3,8 @@
  * scheduled function, in the local server and in the tests. */
 import { createHash } from 'node:crypto';
 import { SOURCES } from './sources.mjs';
+import { FX_URL, parseEcb, fxSummary, CURRENCY } from './fx.mjs';
+import { leads, FUNDS } from './leads.mjs';
 import { classify, findCountries, RISING, FALLING } from './classify.mjs';
 
 const HOUR = 3600e3, DAY = 24 * HOUR;
@@ -113,6 +115,20 @@ async function fetchFeed(source, fetchImpl, timeout, now) {
   return out;
 }
 
+/* Exchange rates change once a day, so asking every few hours is plenty. When the bank does not
+   answer, the last good rates stay, with their own date on them. */
+async function refreshFx(old, fetchImpl, timeout, now) {
+  if (old && now - old.fetchedAt < 3 * HOUR) return old;
+  try {
+    const res = await fetchImpl(FX_URL, { signal: AbortSignal.timeout(timeout), headers: { 'user-agent': 'LumenNewsScan/1.0' } });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return { ...parseEcb(await res.text()), fetchedAt: now };
+  } catch (e) {
+    console.warn('exchange rates not updated:', e.message);
+    return old || null;
+  }
+}
+
 /* ---------- merge ---------- */
 export function mergeItems(stories, incoming, now) {
   const byUrl = new Map(), recent = [];
@@ -195,6 +211,7 @@ export async function runScan(store, opts = {}) {
   }
 
   const { data, etag } = await store.read();
+  const fx = await refreshFx(data && data.fx, fetchImpl, opts.timeout || 8000, now);
   const state = data || { startedAt: now, stories: [] };
   const incoming = [];
   for (const { s, r } of results) {
@@ -207,6 +224,7 @@ export async function runScan(store, opts = {}) {
 
   state.stories = state.stories.filter((s) => s.t > now - KEEP_DAYS * DAY).sort((a, b) => b.t - a.t).slice(0, MAX_STORIES);
   state.scannedAt = now;
+  state.fx = fx;
   state.added = added;
   state.sources = results.map(({ r }) => { const { source, ...rest } = r; rest.kept = source.kept; return rest; });
   const saved = await store.write(state, etag);
@@ -220,6 +238,8 @@ export function view(state, days, now = Date.now()) {
     startedAt: state.startedAt, scannedAt: state.scannedAt, everyMinutes: SCAN_MINUTES,
     baselineDays: BASELINE_DAYS, days, sources: state.sources,
     countries: countryActivity(state.stories, state.startedAt, now),
+    leads: leads(state.stories, state.fx, now), funds: FUNDS,
+    fx: state.fx ? { date: state.fx.dates.at(-1), dates: state.fx.dates, byCountry: CURRENCY, currencies: fxSummary(state.fx) } : null,
     stories: state.stories.filter((s) => s.t > now - days * DAY).map(({ base, seen, ...s }) => s)
   };
 }

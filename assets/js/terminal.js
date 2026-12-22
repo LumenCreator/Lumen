@@ -11,6 +11,7 @@
     { c: 'bt <sym>', d: 'Gap statistics and strategy test on imported prices', ex: 'bt nvda' },
     { c: 'cascade <seed> [severity]', d: 'Propagate a shock through the causal graph', ex: 'cascade me_conflict 0.8' },
     { c: 'what if <text>', d: 'Match free text to the closest scenario seed and run it', ex: 'what if iran closes hormuz' },
+    { c: '<country>', d: 'Open a country page', ex: 'japan' },
     { c: 'map <country>', d: 'Focus the world map', ex: 'map iran' },
     { c: 'chart <sym>', d: 'Open a symbol in Analysis', ex: 'chart xom' },
     { c: 'watch <sym>', d: 'Add to the watchlist', ex: 'watch lmt' },

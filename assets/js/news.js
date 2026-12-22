@@ -24,6 +24,9 @@
     world.stories = data.stories;
     world.countries = data.countries || {};
     world.sources = data.sources || [];
+    world.leads = data.leads || [];
+    world.funds = data.funds || {};
+    world.fx = data.fx || null;
     world.scannedAt = data.scannedAt;
     world.startedAt = data.startedAt;
     world.everyMinutes = data.everyMinutes;

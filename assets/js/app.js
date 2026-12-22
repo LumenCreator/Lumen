@@ -8,7 +8,7 @@
     views: ['desk', 'analysis', 'flows'],
     /* cascade and links are still routable (and reached from a story roll-down or the
        command bar) — they just no longer occupy a slot in the top nav. */
-    routable: ['cascade', 'links'],
+    routable: ['cascade', 'links', 'country'],
     viewNames: { desk: 'Desk', analysis: 'Analysis', flows: 'Money Flows', cascade: 'Cascade', links: 'Link Analysis' },
     scenario: null
   };
@@ -16,7 +16,7 @@
 
   /* ---------- world ---------- */
   /* One object for the life of the page, updated in place: open panels hold on to it. */
-  App.world = { stories: [], calendar: [], countries: {}, sources: [], scannedAt: null, mode: 'connecting', error: null };
+  App.world = { stories: [], calendar: [], countries: {}, sources: [], leads: [], funds: {}, fx: null, scannedAt: null, mode: 'connecting', error: null };
   L.state.world = App.world;
   var REFRESH_MINUTES = 5;
 
@@ -54,16 +54,25 @@
   App.runAlerts = runAlerts;
 
   /* ---------- routing ---------- */
-  function go(view, params) {
+  /* '#country/JP' ↔ go('country', {c:'JP'}) */
+  function route() {
+    var h = (location.hash || '').slice(1).split('/'), c = (h[1] || '').toUpperCase();
+    if (h[0] === 'country' && global.UNIVERSE.COUNTRIES[c]) go('country', { c: c }, true);
+    else go(App.views.indexOf(h[0]) >= 0 ? h[0] : 'desk', {}, true);
+  }
+  function go(view, params, fromUrl) {
     if (App.views.indexOf(view) < 0 && App.routable.indexOf(view) < 0) view = 'desk';
+    if (view === 'country' && !(params && global.UNIVERSE.COUNTRIES[params.c])) view = 'desk';
     L.state.view = view;
-    L.$$('.nav-b').forEach(function (b) { b.classList.toggle('on', b.dataset.view === view); });
+    L.$$('.nav-b').forEach(function (b) { b.classList.toggle('on', b.dataset.view === (view === 'country' ? 'desk' : view)); });
     var host = L.$('#view');
     L.clear(host);
     var def = UIx.get(view);
     if (!def) { host.appendChild(UIx.empty('View "' + view + '" not built')); return; }
     host.appendChild(def.mount(App.world, params || {}));
-    try { history.replaceState(null, '', '#' + view); } catch (e) { /* file:// */ }
+    host.scrollTop = 0;
+    /* a real history entry, so the phone's back button returns to the map */
+    try { history[fromUrl ? 'replaceState' : 'pushState'](null, '', '#' + view + (view === 'country' ? '/' + params.c : '')); } catch (e) { /* file:// */ }
     L.bus.emit('view', view);
   }
   App.go = go;
@@ -104,7 +113,7 @@
       case 'goto': go(cmd.view); break;
       case 'risk': showRisk(cmd); break;
       case 'entity': {
-        if (cmd.ent.type === 'country') go('desk', { focus: cmd.ent.id });
+        if (cmd.ent.type === 'country') go('country', { c: cmd.ent.id });
         else if (cmd.ent.type === 'sector') go('desk', { sector: cmd.ent.id });
         else if (cmd.ent.type === 'event') go('cascade', { seed: cmd.ent.id, sev: 0.65 });
         else go('analysis', { sym: cmd.ent.id, tab: 'gaps' });
@@ -261,8 +270,8 @@
     setInterval(function () { var p = L.$('.p-wire'); if (p && p._status) p._status(); }, 60000);
     L.bus.on('alerts', updateAlertBadge);
 
-    var initial = (location.hash || '').replace('#', '');
-    go(App.views.indexOf(initial) >= 0 ? initial : 'desk');
+    route();
+    window.addEventListener('popstate', route);
     maybeDisclaimer();
     refreshNews();
 
